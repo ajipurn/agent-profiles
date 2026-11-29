@@ -118,7 +118,7 @@ other AI coding tools, so you see everything in one panel.
 
 | Provider | Switch accounts | What it shows | Where the numbers come from |
 | --- | :---: | --- | --- |
-| Claude | ✓ | Session, weekly, per-model weekly, extra usage | Claude Desktop's own cached usage response, read from disk. No token is read and no request is made. |
+| Claude | ✓ | Session, weekly, per-model weekly, extra usage | Live usage from Anthropic using the existing Claude Desktop sign-in, with macOS Keychain permission. Falls back to Claude Desktop's local cache if permission is denied or the profile has no current sign-in. |
 | Codex | ✓ | Session, weekly, Spark, credits, credit limit, limit resets | ChatGPT's usage API, with each saved account's login. |
 | Antigravity | ✓ | Weekly and 5-hour limits per model group, as Antigravity's Usage view shows them | The running Antigravity app's own quota summary when it is open; otherwise Google's Cloud Code API, with the sign-in the app and `agy` share. |
 | Gemini | | Pro, Flash and Flash Lite quotas, plan | Gemini CLI's sign-in and Google's Code Assist quota API. Workspace and Code Assist Standard/Enterprise accounts only; Google moved individual and AI Pro/Ultra accounts to Antigravity in June 2026. |
@@ -248,10 +248,14 @@ switch opens the app if it isn't running.
 
 - No analytics, no advertising SDK, no server of its own. The app only talks
   to the providers you use, their status pages and GitHub for updates.
-- Claude profiles are folders the app moves and links; it never reads
-  Claude's passwords, cookies or tokens. Saved Codex logins are local files
-  with restricted permissions. Saved Antigravity sign-ins stay in your login
-  Keychain, like Antigravity's own.
+- Claude profiles are folders the app moves and links. It never reads Claude
+  passwords or cookies. For live quota, macOS asks for access to **Claude Safe
+  Storage** in Keychain. The app uses that access to unlock the existing
+  Claude Desktop sign-in token, keeps it in memory, and sends it only to
+  Anthropic's usage endpoint. If access is denied or the profile has no current
+  sign-in, the app uses Claude Desktop's local cache. See [PRIVACY.md](PRIVACY.md#claude).
+- Saved Codex logins are local files with restricted permissions. Saved
+  Antigravity sign-ins stay in your login Keychain, like Antigravity's own.
 - Usage history is kept on this Mac only, at most one reading per account
   every ten minutes, for 30 days.
 
