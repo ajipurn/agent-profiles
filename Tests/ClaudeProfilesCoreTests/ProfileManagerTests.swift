@@ -35,6 +35,7 @@ final class ProfileManagerTests {
 
     func isSymlink(_ url: URL) -> Bool { DirectoryLink.isLink(url) } // a junction on Windows
     func isRealDir(_ url: URL) -> Bool { itemType(url) == .typeDirectory && !isSymlink(url) }
+    func exists(_ url: URL) -> Bool { itemType(url) != nil || isSymlink(url) } // dangling links count
 
     func profile(_ name: String) -> URL { pm.profilesDir.appendingPathComponent(name) }
 
@@ -134,6 +135,114 @@ final class ProfileManagerTests {
 
         try pm.switchTo(name: "main")
         #expect(pm.activeProfile() == "main")
+    }
+
+    // MARK: - Third-party provider setup (Claude-3p)
+
+    /// What Claude writes when a provider like Foundry is set up.
+    func makeRealThirdPartyDir(_ marker: String = "foundry") throws {
+        try write(marker, to: pm.thirdPartyDir.appendingPathComponent("configLibrary/_meta.json"))
+    }
+
+    func thirdPartyMarker() -> String? {
+        try? String(contentsOf: pm.thirdPartyDir.appendingPathComponent("configLibrary/_meta.json"), encoding: .utf8)
+    }
+
+    @Test func testThirdPartySetupStaysWithTheProfileThatMadeIt() throws {
+        try makeRealClaudeDir()
+        try pm.migrate(name: "main")
+        try pm.createProfile(name: "foundry")
+        try pm.switchTo(name: "foundry")
+        #expect(!exists(pm.thirdPartyDir)) // a new profile starts on claude.ai sign-in
+        try makeRealThirdPartyDir()
+
+        try pm.switchTo(name: "main")
+        #expect(!exists(pm.thirdPartyDir))
+        #expect(isRealDir(pm.thirdPartySlot(of: "foundry")))
+
+        try pm.switchTo(name: "foundry")
+        #expect(isSymlink(pm.thirdPartyDir))
+        #expect(thirdPartyMarker() == "foundry")
+
+        try pm.switchTo(name: "main")
+        #expect(!exists(pm.thirdPartyDir))
+        #expect(isRealDir(pm.thirdPartySlot(of: "foundry"))) // the link went, never the setup
+    }
+
+    @Test func testMigrationTakesTheExistingThirdPartySetup() throws {
+        try makeRealClaudeDir()
+        try makeRealThirdPartyDir()
+        try pm.migrate(name: "main")
+        #expect(isSymlink(pm.thirdPartyDir))
+        #expect(thirdPartyMarker() == "foundry")
+
+        try pm.createProfile(name: "work")
+        try pm.switchTo(name: "work")
+        #expect(!exists(pm.thirdPartyDir))
+    }
+
+    @Test func testThirdPartySetupFromBeforeProfilesKeptItApartGoesToTheActiveProfile() throws {
+        try pm.migrate(name: "foundry")
+        try pm.createProfile(name: "main")
+        try makeRealThirdPartyDir() // made by an older version while foundry was active
+
+        try pm.switchTo(name: "main")
+        #expect(!exists(pm.thirdPartyDir))
+        try pm.switchTo(name: "foundry")
+        #expect(thirdPartyMarker() == "foundry")
+    }
+
+    @Test func testEachProfileKeepsItsOwnThirdPartySetup() throws {
+        try pm.migrate(name: "foundry")
+        try makeRealThirdPartyDir("foundry")
+        try pm.createProfile(name: "bedrock")
+        try pm.switchTo(name: "bedrock")
+        try makeRealThirdPartyDir("bedrock")
+
+        try pm.switchTo(name: "foundry")
+        #expect(thirdPartyMarker() == "foundry")
+        try pm.switchTo(name: "bedrock")
+        #expect(thirdPartyMarker() == "bedrock")
+    }
+
+    @Test func testSwitchWithoutAnOwnerLeavesARealThirdPartyDirAlone() throws {
+        try pm.createProfile(name: "a")
+        try makeRealThirdPartyDir()
+
+        try pm.switchTo(name: "a") // nothing was active, so nobody owns it
+        #expect(isRealDir(pm.thirdPartyDir))
+        #expect(thirdPartyMarker() == "foundry")
+    }
+
+    @Test func testSwitchNeverClobbersAThirdPartySlot() throws {
+        try pm.migrate(name: "main")
+        try pm.createProfile(name: "work")
+        try write("old", to: pm.thirdPartySlot(of: "main").appendingPathComponent("configLibrary/_meta.json"))
+        try makeRealThirdPartyDir("new")
+
+        #expect(throws: ProfileError.refusedToClobber(pm.thirdPartyDir.path)) { try pm.switchTo(name: "work") }
+        #expect(pm.activeProfile() == "main")
+        #expect(isRealDir(pm.thirdPartyDir))
+        #expect(thirdPartyMarker() == "new")
+    }
+
+    @Test func testRenameAndDeleteCarryTheThirdPartySetup() throws {
+        try pm.migrate(name: "main")
+        try pm.createProfile(name: "foundry")
+        try pm.switchTo(name: "foundry")
+        try makeRealThirdPartyDir()
+        try pm.switchTo(name: "main")
+        try pm.switchTo(name: "foundry")
+
+        try pm.renameProfile("foundry", to: "azure")
+        #expect(isRealDir(pm.thirdPartySlot(of: "azure")))
+        #expect(!exists(pm.thirdPartySlot(of: "foundry")))
+        #expect(thirdPartyMarker() == "foundry") // link follows the rename
+
+        try pm.deleteProfile(name: "azure")
+        #expect(!exists(pm.thirdPartyDir))
+        #expect(!exists(pm.thirdPartySlot(of: "azure")))
+        #expect(pm.profiles() == ["main"])
     }
 
     // MARK: - Listing
@@ -713,6 +822,118 @@ final class ProfileManagerTests {
             #expect(visible == all,
          "switch #\(i + 1) to \(next.profile): missing \(all.subtracting(visible))")
         }
+    }
+
+    // MARK: - Third-party (Foundry) sessions in shared history
+
+    let foundryAcct = "a4fa6891-8936-4feb-b476-76027d14bef5"
+
+    /// What Claude writes once a provider like Foundry is set up and running:
+    /// the applied setup and the account it files sessions under.
+    func setUpThirdParty(deploymentMode: String = "3p") throws {
+        let dir = pm.thirdPartyDir
+        let id = "266bbc08-c5ad-4536-95fe-cbc02fac4083"
+        try write(#"{"appliedId":"\#(id)","entries":[]}"#, to: dir.appendingPathComponent("configLibrary/_meta.json"))
+        try write(#"{"inferenceProvider":"foundry"}"#, to: dir.appendingPathComponent("configLibrary/\(id).json"))
+        try write(#"{"deploymentMode":"\#(deploymentMode)"}"#, to: dir.appendingPathComponent("claude_desktop_config.json"))
+        try write(#"{"ownerAccountId":"\#(foundryAcct)"}"#, to: dir.appendingPathComponent("cowork-enabled-cli-ops.json"))
+    }
+
+    /// Claude on a provider files sessions under the local org; agent-mode
+    /// ones in the ids' 8-character folders.
+    var foundryCodeOrg: URL {
+        pm.thirdPartyDir.appendingPathComponent("claude-code-sessions/\(foundryAcct)/\(ProfileManager.localOrgID)")
+    }
+    var foundryAgentOrg: URL {
+        pm.thirdPartyDir.appendingPathComponent("local-agent-mode-sessions/\(foundryAcct.prefix(8))/00000000")
+    }
+
+    func contents(_ url: URL) -> Set<String> {
+        Set((try? fm.contentsOfDirectory(atPath: DirectoryLink.resolvingLinks(url).path)) ?? [])
+    }
+
+    /// main on its subscription, foundry set up on Foundry while active, both
+    /// with a session, then Claude quits (the relink that follows).
+    func shareMainAndFoundry(_ main: Acct) throws {
+        try makeRealClaudeDir()
+        try pm.migrate(name: main.profile)
+        try login(main)
+        try claudeWrite("s-main", as: main)
+        try pm.createProfile(name: "foundry")
+        try pm.enableSharedHistory(promoteActive: true)
+        try pm.switchTo(name: "foundry")
+        try pm.enableSharedHistory(promoteActive: true)
+        try setUpThirdParty()
+        try write("session", to: foundryCodeOrg.appendingPathComponent("s-foundry"))
+        try write("session", to: foundryAgentOrg.appendingPathComponent("agent-foundry"))
+        try pm.enableSharedHistory(promoteActive: true) // Claude quit
+    }
+
+    @Test func testThirdPartySessionsJoinSharedHistory() throws {
+        let main = Acct(profile: "main", acct: "acct-main", org: "11111111-1111-1111-1111-111111111111")
+        try shareMainAndFoundry(main)
+
+        // The setup went into foundry's slot, whose session trees are shared now.
+        #expect(isSymlink(pm.thirdPartyDir))
+        #expect(isSymlink(pm.thirdPartySlot(of: "foundry").appendingPathComponent("claude-code-sessions")))
+        // Claude on Foundry saves into real folders (it refuses links) and sees both.
+        #expect(isRealDir(foundryCodeOrg))
+        #expect(isRealDir(foundryAgentOrg))
+        #expect(contents(foundryCodeOrg) == ["s-main", "s-foundry"])
+        #expect(pm.liveOrgState() == .master)
+
+        try appSwitch(to: main)
+        #expect(!exists(pm.thirdPartyDir))
+        #expect(isRealDir(activeOrg(main)))
+        #expect(visibleSessions(main) == ["s-main", "s-foundry"])
+        try claudeWrite("s-main-2", as: main)
+
+        try appSwitch(to: Acct(profile: "foundry", acct: foundryAcct, org: ProfileManager.localOrgID))
+        #expect(isRealDir(foundryCodeOrg))
+        #expect(isRealDir(foundryAgentOrg))
+        #expect(contents(foundryCodeOrg) == ["s-main", "s-main-2", "s-foundry"])
+        #expect(contents(foundryAgentOrg).contains("agent-foundry"))
+    }
+
+    @Test func testThirdPartyProfileBackOnClaudeAiKeepsItsSubscriptionLive() throws {
+        let main = Acct(profile: "main", acct: "acct-main", org: "11111111-1111-1111-1111-111111111111")
+        let foundry1p = Acct(profile: "foundry", acct: "acct-foundry", org: "22222222-2222-2222-2222-222222222222")
+        try shareMainAndFoundry(main)
+        try login(foundry1p)
+        try setUpThirdParty(deploymentMode: "1p") // chose claude.ai sign-in again
+
+        try appSwitch(to: main)
+        try appSwitch(to: foundry1p)
+        #expect(isRealDir(activeOrg(foundry1p))) // Claude runs from the profile's own folder
+        #expect(isSymlink(foundryCodeOrg))
+        #expect(visibleSessions(foundry1p) == ["s-main", "s-foundry"])
+        #expect(pm.liveOrgState() == .master)
+    }
+
+    @Test func testDisableSharedHistoryGivesTheThirdPartySlotItsCopy() throws {
+        let main = Acct(profile: "main", acct: "acct-main", org: "11111111-1111-1111-1111-111111111111")
+        try shareMainAndFoundry(main)
+
+        try pm.disableSharedHistory()
+        let slotCode = pm.thirdPartySlot(of: "foundry").appendingPathComponent("claude-code-sessions")
+        #expect(isRealDir(slotCode))
+        #expect(isRealDir(foundryCodeOrg))
+        #expect(contents(foundryCodeOrg) == ["s-main", "s-foundry"])
+        #expect(isRealDir(foundryAgentOrg)) // kept in the short folder Claude uses
+    }
+
+    @Test func testRestoreResetsTheThirdPartySlotToo() throws {
+        let main = Acct(profile: "main", acct: "acct-main", org: "11111111-1111-1111-1111-111111111111")
+        try shareMainAndFoundry(main)
+        let backup = try #require(try fm.contentsOfDirectory(atPath: home.path)
+            .filter { $0.hasPrefix("claude-session-backup-") }
+            .map { home.appendingPathComponent($0) }
+            .first { exists($0.appendingPathComponent("_third-party/foundry/claude-code-sessions")) })
+
+        try pm.restoreFromBackup(backup)
+        let slotCode = pm.thirdPartySlot(of: "foundry").appendingPathComponent("claude-code-sessions")
+        #expect(isRealDir(slotCode)) // no link left dangling into the archived pile
+        #expect(contents(foundryCodeOrg) == ["s-foundry"])
     }
 
     /// An account that logged in and opened a session before it was linked owns a

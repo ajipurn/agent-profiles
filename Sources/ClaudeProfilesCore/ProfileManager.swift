@@ -48,6 +48,80 @@ public final class ProfileManager: Sendable {
     public var claudeDir: URL { PlatformPaths.appData(home: home).appendingPathComponent("Claude") }
     public var profilesDir: URL { PlatformPaths.appData(home: home).appendingPathComponent("Claude-Profiles") }
     public var sharedDir: URL { profilesDir.appendingPathComponent("_shared-sessions") }
+    /// Claude Desktop's data dir for a third-party provider (Foundry, Bedrock,
+    /// Vertex, a gateway). Claude decides at launch whether to run on one from
+    /// the setup in here, not in `claudeDir` — so, like `claudeDir`, it is a
+    /// link to the active profile's own copy, or absent for a profile with none.
+    public var thirdPartyDir: URL {
+        #if os(Windows)
+        home.appendingPathComponent("AppData/Local/Claude-3p")
+        #else
+        PlatformPaths.appData(home: home).appendingPathComponent("Claude-3p")
+        #endif
+    }
+    private static let thirdPartySlotsName = "_third-party"
+    private var thirdPartySlotsDir: URL { profilesDir.appendingPathComponent(Self.thirdPartySlotsName) }
+    func thirdPartySlot(of name: String) -> URL { thirdPartySlotsDir.appendingPathComponent(name) }
+    /// The org Claude files sessions under on a third-party provider that has
+    /// no Anthropic organization of its own.
+    static let localOrgID = "00000000-0000-4000-8000-000000000001"
+
+    /// A folder Claude runs from for a profile, with its own session trees and
+    /// account: the profile's folder, or its third-party slot (as `Claude-3p`).
+    private struct SessionHome {
+        let dir: URL
+        let thirdParty: Bool
+        /// Path under `profilesDir`, which also names its copy in a backup.
+        let relativePath: String
+    }
+
+    private func sessionHomes(of name: String) -> [SessionHome] {
+        var homes = [SessionHome(dir: profilesDir.appendingPathComponent(name), thirdParty: false, relativePath: name)]
+        if isRealDirectory(thirdPartySlot(of: name)) { homes.append(thirdPartyHome(of: name)) }
+        return homes
+    }
+
+    private func thirdPartyHome(of name: String) -> SessionHome {
+        SessionHome(dir: thirdPartySlot(of: name), thirdParty: true,
+                    relativePath: "\(Self.thirdPartySlotsName)/\(name)")
+    }
+
+    /// The home Claude runs from while `name` is active.
+    private func liveHome(of name: String) -> SessionHome {
+        let slot = thirdPartySlot(of: name)
+        if isRealDirectory(slot), startsOnThirdParty(slot) { return thirdPartyHome(of: name) }
+        return sessionHomes(of: name)[0]
+    }
+
+    /// What Claude checks at launch: a provider setup is applied in `dir`
+    /// (its config library), and claude.ai sign-in was not chosen over it.
+    func startsOnThirdParty(_ dir: URL) -> Bool {
+        func json(_ url: URL) -> [String: Any]? {
+            (try? Data(contentsOf: url)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        }
+        let library = dir.appendingPathComponent("configLibrary")
+        guard let applied = json(library.appendingPathComponent("_meta.json"))?["appliedId"] as? String,
+              UUID(uuidString: applied) != nil,
+              let setup = json(library.appendingPathComponent("\(applied).json")), !setup.isEmpty
+        else { return false }
+        return json(dir.appendingPathComponent("claude_desktop_config.json"))?["deploymentMode"] as? String != "1p"
+    }
+
+    private func orgIDs(of sessionHome: SessionHome) -> Set<String> {
+        let ids = orgIDs(of: sessionHome.dir)
+        return sessionHome.thirdParty && ids.isEmpty ? [Self.localOrgID] : ids
+    }
+
+    /// Where Claude keeps `account`/`org` sessions in `tree`. Agent-mode
+    /// sessions can sit under the ids' first 8 characters instead; Claude
+    /// takes that short folder whenever it exists, else the full one.
+    private func orgDir(in tree: URL, account: String, org: String) -> URL {
+        let full = tree.appendingPathComponent(account).appendingPathComponent(org)
+        guard tree.lastPathComponent == "local-agent-mode-sessions" else { return full }
+        func short(_ id: String) -> String { UUID(uuidString: id) == nil ? id : String(id.prefix(8)).lowercased() }
+        let shortDir = tree.appendingPathComponent(short(account)).appendingPathComponent(short(org))
+        return itemExists(shortDir) ? shortDir : full
+    }
     // Display order for the unified list, one name per line. `_` prefix keeps
     // profiles() from listing it. Order is a plain list, never dir renames —
     // renaming a profile would log its CLI side out (path = Keychain identity).
@@ -141,13 +215,17 @@ public final class ProfileManager: Sendable {
             throw ProfileError.nothingToMigrate
         }
         try pointClaudeDir(at: dest)
+        try stowThirdParty(owner: name) // the third-party setup Claude had goes with its data
+        try pointThirdPartyDir(for: name)
         if itemExists(autoSetupDisabledFile) { try fm.removeItem(at: autoSetupDisabledFile) }
     }
 
     public func switchTo(name: String) throws {
         let dest = profilesDir.appendingPathComponent(name)
         guard isRealDirectory(dest) else { throw ProfileError.profileNotFound(name) }
+        try stowThirdParty(owner: activeProfile())
         try pointClaudeDir(at: dest)
+        try pointThirdPartyDir(for: name)
     }
 
     @discardableResult
@@ -179,9 +257,16 @@ public final class ProfileManager: Sendable {
         guard isRealDirectory(src) else { throw ProfileError.profileNotFound(name) }
         let dst = profilesDir.appendingPathComponent(newName)
         guard !itemExists(dst) else { throw ProfileError.profileExists(newName) }
+        let slot = thirdPartySlot(of: name)
+        let newSlot = thirdPartySlot(of: newName)
+        guard !itemExists(slot) || !itemExists(newSlot) else { throw ProfileError.refusedToClobber(newSlot.path) }
         let wasActive = activeProfile() == name
         try fm.moveItem(at: src, to: dst)
-        if wasActive { try pointClaudeDir(at: dst) } // keep the symlink valid
+        if itemExists(slot) { try fm.moveItem(at: slot, to: newSlot) }
+        if wasActive { // keep the links valid
+            try pointClaudeDir(at: dst)
+            try pointThirdPartyDir(for: newName)
+        }
         return newName
     }
 
@@ -195,13 +280,21 @@ public final class ProfileManager: Sendable {
         if wasActive || profiles().count == 1 {
             try Data().write(to: autoSetupDisabledFile, options: .atomic)
         }
-        if wasActive { try DirectoryLink.remove(at: claudeDir) }
+        if wasActive {
+            try DirectoryLink.remove(at: claudeDir)
+            if isSymlink(thirdPartyDir) { try DirectoryLink.remove(at: thirdPartyDir) }
+        }
         do {
             try DirectoryLink.removeTree(at: dir) // shared trees are symlinks inside it — shared history survives
         } catch {
-            if wasActive, isRealDirectory(dir) { try? pointClaudeDir(at: dir) }
+            if wasActive, isRealDirectory(dir) {
+                try? pointClaudeDir(at: dir)
+                try? pointThirdPartyDir(for: name)
+            }
             throw error
         }
+        let slot = thirdPartySlot(of: name)
+        if itemExists(slot) { try DirectoryLink.removeTree(at: slot) }
     }
 
     /// Merge every profile's session trees into `_shared-sessions` and symlink them back.
@@ -213,10 +306,18 @@ public final class ProfileManager: Sendable {
     /// writes could shadow with a fresh (empty) one — the cause of sessions
     /// vanishing from the sidebar after a switch. Callers that run at a known-idle
     /// moment (switch, Claude quit, launch) pass true; tests default to false.
+    ///
+    /// A profile's third-party slot shares its sessions too. With Claude down
+    /// (`promoteActive`), a third-party setup the active profile made since the
+    /// last switch moves into its slot first, so it joins right away.
     @discardableResult
     public func enableSharedHistory(now: Date = Date(), promoteActive: Bool = false) throws -> URL? {
         let names = profiles()
         let active = promoteActive ? activeProfile() : nil
+        if let active, isRealDirectory(thirdPartyDir), !itemExists(thirdPartySlot(of: active)) {
+            try stowThirdParty(owner: active)
+            try pointThirdPartyDir(for: active)
+        }
 
         // Backup first: copy every real (not yet symlinked) session tree.
         let backup = try backupRealTrees(tag: "backup", now: now)
@@ -225,8 +326,8 @@ public final class ProfileManager: Sendable {
         for tree in Self.sessionTrees {
             let sharedTree = sharedDir.appendingPathComponent(tree)
             try fm.createDirectory(at: sharedTree, withIntermediateDirectories: true)
-            for profile in names {
-                let link = profilesDir.appendingPathComponent(profile).appendingPathComponent(tree)
+            for sessionHome in names.flatMap(sessionHomes(of:)) {
+                let link = sessionHome.dir.appendingPathComponent(tree)
                 if isSymlink(link) { continue }
                 if isRealDirectory(link) {
                     try merge(contentsOf: link, into: sharedTree)
@@ -251,15 +352,14 @@ public final class ProfileManager: Sendable {
     /// whichever we pick becomes the real master and the rest link to it, so every
     /// org of the account still resolves to the pile.
     private func activeOrgDir(in tree: URL, profile name: String) -> URL? {
-        let dir = profilesDir.appendingPathComponent(name)
-        guard let account = accountID(of: dir) else { return nil }
-        let orgs = orgIDs(of: dir).sorted()
+        let running = liveHome(of: name)
+        guard let account = accountID(of: running.dir) else { return nil }
+        let orgs = orgIDs(of: running).sorted()
         guard !orgs.isEmpty else { return nil }
-        let accountDir = tree.appendingPathComponent(account)
-        if let live = lastUsedOrg(of: dir, account: account, among: orgs) {
-            return accountDir.appendingPathComponent(live)
+        if let live = lastUsedOrg(of: running.dir, account: account, among: orgs) {
+            return orgDir(in: tree, account: account, org: live)
         }
-        let candidates = orgs.map { accountDir.appendingPathComponent($0) }
+        let candidates = orgs.map { orgDir(in: tree, account: account, org: $0) }
         return candidates.first(where: isRealDirectory)
             ?? candidates.first(where: itemExists)
             ?? candidates.first
@@ -313,15 +413,15 @@ public final class ProfileManager: Sendable {
     /// trees. Read-only and cheap, so safe to poll while Claude runs.
     public func liveOrgState() -> LiveOrgState {
         guard sharedHistoryEnabled, let name = activeProfile() else { return .unknown }
-        let dir = profilesDir.appendingPathComponent(name)
-        guard let account = accountID(of: dir) else { return .unknown }
-        let orgs = orgIDs(of: dir).sorted()
-        guard let org = lastUsedOrg(of: dir, account: account, among: orgs) ?? (orgs.count == 1 ? orgs[0] : nil)
+        let running = liveHome(of: name)
+        guard let account = accountID(of: running.dir) else { return .unknown }
+        let orgs = orgIDs(of: running).sorted()
+        guard let org = lastUsedOrg(of: running.dir, account: account, among: orgs) ?? (orgs.count == 1 ? orgs[0] : nil)
         else { return .unknown }
         var state = LiveOrgState.master
         for tree in Self.sessionTrees {
             let sharedTree = sharedDir.appendingPathComponent(tree)
-            let live = sharedTree.appendingPathComponent(account).appendingPathComponent(org)
+            let live = orgDir(in: sharedTree, account: account, org: org)
             if isSymlink(live) { return .linked }
             let realOrgs = ((try? realSubdirectories(of: sharedTree)) ?? [])
                 .flatMap { (try? realSubdirectories(of: $0)) ?? [] }
@@ -338,20 +438,20 @@ public final class ProfileManager: Sendable {
     /// a profile whose tree is still a real directory is left alone.
     public func disableSharedHistory() throws {
         guard sharedHistoryEnabled else { return }
-        let names = profiles()
+        let homes = profiles().flatMap(sessionHomes(of:))
         for tree in Self.sessionTrees {
             let sharedTree = sharedDir.appendingPathComponent(tree)
-            for profile in names {
-                let profileDir = profilesDir.appendingPathComponent(profile)
-                let link = profileDir.appendingPathComponent(tree)
+            for sessionHome in homes {
+                let link = sessionHome.dir.appendingPathComponent(tree)
                 guard isSymlink(link) else { continue }
                 try DirectoryLink.remove(at: link)
                 try fm.createDirectory(at: link, withIntermediateDirectories: true)
-                guard isRealDirectory(sharedTree), let account = accountID(of: profileDir) else { continue }
-                for org in orgIDs(of: profileDir) {
-                    let src = DirectoryLink.resolvingLinks(
-                        sharedTree.appendingPathComponent(account).appendingPathComponent(org))
-                    let dst = link.appendingPathComponent(account).appendingPathComponent(org)
+                guard isRealDirectory(sharedTree), let account = accountID(of: sessionHome.dir) else { continue }
+                for org in orgIDs(of: sessionHome) {
+                    let shared = orgDir(in: sharedTree, account: account, org: org)
+                    let src = DirectoryLink.resolvingLinks(shared)
+                    let dst = link.appendingPathComponent(shared.deletingLastPathComponent().lastPathComponent)
+                        .appendingPathComponent(shared.lastPathComponent) // short or full, as Claude had it
                     guard isRealDirectory(src), !itemExists(dst) else { continue }
                     try fm.createDirectory(at: dst.deletingLastPathComponent(), withIntermediateDirectories: true)
                     try fm.copyItem(at: src, to: dst)
@@ -362,22 +462,22 @@ public final class ProfileManager: Sendable {
     }
 
     /// Copy every real (not-yet-symlinked) session tree to
-    /// `~/claude-session-<tag>-<timestamp>/<profile>/<tree>`. Nil when nothing is real
+    /// `~/claude-session-<tag>-<timestamp>/<profile>/<tree>` (a third-party slot's
+    /// under `_third-party/<profile>/<tree>`). Nil when nothing is real
     /// (everything already symlinked into the shared tree, or no sessions yet).
     @discardableResult
     private func backupRealTrees(tag: String, now: Date) throws -> URL? {
-        var realTrees: [(profile: String, tree: String)] = []
-        for profile in profiles() {
-            for tree in Self.sessionTrees
-            where isRealDirectory(profilesDir.appendingPathComponent(profile).appendingPathComponent(tree)) {
-                realTrees.append((profile, tree))
+        var realTrees: [(path: String, tree: String)] = []
+        for sessionHome in profiles().flatMap(sessionHomes(of:)) {
+            for tree in Self.sessionTrees where isRealDirectory(sessionHome.dir.appendingPathComponent(tree)) {
+                realTrees.append((sessionHome.relativePath, tree))
             }
         }
         guard !realTrees.isEmpty else { return nil }
         let backupDir = home.appendingPathComponent("claude-session-\(tag)-\(timestamp(now))")
-        for (profile, tree) in realTrees {
-            let src = profilesDir.appendingPathComponent(profile).appendingPathComponent(tree)
-            let dst = backupDir.appendingPathComponent(profile).appendingPathComponent(tree)
+        for (path, tree) in realTrees {
+            let src = profilesDir.appendingPathComponent(path).appendingPathComponent(tree)
+            let dst = backupDir.appendingPathComponent(path).appendingPathComponent(tree)
             try fm.createDirectory(at: dst.deletingLastPathComponent(), withIntermediateDirectories: true)
             try fm.copyItem(at: src, to: dst)
         }
@@ -409,9 +509,11 @@ public final class ProfileManager: Sendable {
     /// Needs Claude down, like enable/disable.
     @discardableResult
     public func restoreFromBackup(_ backupDir: URL, now: Date = Date()) throws -> RestoreResult {
-        // Reject a stray folder: it must hold at least one <profile>/<sessionTree>.
-        guard isRealDirectory(backupDir),
-              try realSubdirectories(of: backupDir).contains(where: { prof in
+        // Reject a stray folder: it must hold at least one <profile>/<sessionTree>
+        // (or _third-party/<profile>/<sessionTree>).
+        let folders = try realSubdirectories(of: backupDir)
+            + realSubdirectories(of: backupDir.appendingPathComponent(Self.thirdPartySlotsName))
+        guard folders.contains(where: { prof in
                   Self.sessionTrees.contains { isRealDirectory(prof.appendingPathComponent($0)) }
               })
         else { throw ProfileError.invalidBackup(backupDir.lastPathComponent) }
@@ -433,6 +535,19 @@ public final class ProfileManager: Sendable {
                     try fm.copyItem(at: src, to: target)
                 } else {
                     try fm.createDirectory(at: target, withIntermediateDirectories: true)
+                }
+            }
+            // The third-party slot, whose sessions are backed up under its own path.
+            for sessionHome in sessionHomes(of: name).dropFirst() {
+                for tree in Self.sessionTrees {
+                    let target = sessionHome.dir.appendingPathComponent(tree)
+                    if itemExists(target) { try DirectoryLink.removeTree(at: target) }
+                    let src = backupDir.appendingPathComponent(sessionHome.relativePath).appendingPathComponent(tree)
+                    if isRealDirectory(src) {
+                        try fm.copyItem(at: src, to: target)
+                    } else {
+                        try fm.createDirectory(at: target, withIntermediateDirectories: true)
+                    }
                 }
             }
         }
@@ -546,11 +661,10 @@ public final class ProfileManager: Sendable {
     private func prelinkAccounts(in tree: URL, master: URL?, profiles names: [String]) throws -> Int {
         guard let master else { return 0 }
         var created = 0
-        for profile in names {
-            let profileDir = profilesDir.appendingPathComponent(profile)
-            guard let account = accountID(of: profileDir) else { continue }
-            for org in orgIDs(of: profileDir) {
-                let orgDir = tree.appendingPathComponent(account).appendingPathComponent(org)
+        for sessionHome in names.flatMap(sessionHomes(of:)) {
+            guard let account = accountID(of: sessionHome.dir) else { continue }
+            for org in orgIDs(of: sessionHome) {
+                let orgDir = orgDir(in: tree, account: account, org: org)
                 guard !itemExists(orgDir) else { continue } // real or already linked
                 try fm.createDirectory(at: orgDir.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try DirectoryLink.create(at: orgDir, pointingTo: master)
@@ -619,6 +733,34 @@ public final class ProfileManager: Sendable {
             throw ProfileError.refusedToClobber(claudeDir.path)
         case .missing, .symlink:
             try DirectoryLink.replace(at: claudeDir, pointingTo: dest)
+        }
+    }
+
+    /// A real `Claude-3p` is a third-party setup Claude made while `owner` was
+    /// active (or one from before profiles kept it apart): move it into that
+    /// profile's slot, so it starts on that provider and no other profile does.
+    /// Without an owner it is left where it is.
+    private func stowThirdParty(owner: String?) throws {
+        guard let owner, isRealDirectory(thirdPartyDir) else { return }
+        let slot = thirdPartySlot(of: owner)
+        guard !itemExists(slot) else { throw ProfileError.refusedToClobber(thirdPartyDir.path) }
+        try fm.createDirectory(at: thirdPartySlotsDir, withIntermediateDirectories: true)
+        try fm.moveItem(at: thirdPartyDir, to: slot)
+    }
+
+    /// Link `Claude-3p` to the profile's slot, or remove the link when it has
+    /// none: Claude then finds no provider setup and starts on its claude.ai
+    /// sign-in. A real `Claude-3p` no profile owns is never touched.
+    private func pointThirdPartyDir(for name: String) throws {
+        let slot = thirdPartySlot(of: name)
+        if isRealDirectory(slot) {
+            guard isSymlink(thirdPartyDir) || !itemExists(thirdPartyDir) else {
+                throw ProfileError.refusedToClobber(thirdPartyDir.path)
+            }
+            try fm.createDirectory(at: thirdPartyDir.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try DirectoryLink.replace(at: thirdPartyDir, pointingTo: slot)
+        } else if isSymlink(thirdPartyDir) {
+            try DirectoryLink.remove(at: thirdPartyDir)
         }
     }
 

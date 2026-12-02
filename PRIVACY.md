@@ -6,7 +6,7 @@ The two providers work differently, and so does what the app touches for each.
 
 ## Claude
 
-- Profiles are folders under `~/Library/Application Support/Claude-Profiles/`. `~/Library/Application Support/Claude` becomes a link to the active one. Claude Code (CLI) profiles live in `Claude-Profiles/_cli/`.
+- Profiles are folders under `~/Library/Application Support/Claude-Profiles/`. `~/Library/Application Support/Claude` becomes a link to the active one. A profile that runs Claude on a third-party provider (Foundry, Bedrock, Vertex, a gateway) keeps that setup in `Claude-Profiles/_third-party/<profile>`, and `~/Library/Application Support/Claude-3p` links to it only while that profile is active. With shared history on, that slot's sessions join the shared list like any profile's. Claude Code (CLI) profiles live in `Claude-Profiles/_cli/`.
 - The app never reads Claude passwords or cookies. It moves and links these folders, and reads a few of Claude's own local files: its config and its HTTP cache.
 - Recent Claude Desktop versions no longer save the usage numbers on disk, so the app asks Anthropic for them. It takes Claude Desktop's sign-in token from each profile's `config.json`, unlocks it with the "Claude Safe Storage" password from your Keychain (macOS asks you to allow this), and sends it only to Anthropic's usage endpoint (`api.anthropic.com/api/oauth/usage`), at most every two minutes per profile. The token stays in memory; the app never refreshes, changes or saves it.
 - If you deny Keychain access, or a profile has no current sign-in, its usage comes from Claude's local HTTP cache instead.
