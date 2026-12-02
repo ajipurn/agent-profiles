@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.12
+
+- Profiles that run Claude on a third-party provider no longer take over the others. When one profile set up Microsoft Foundry (or Bedrock, Vertex or a gateway) in Claude's developer mode, every profile started on that provider, because Claude keeps that setup in a separate folder that all profiles shared. Each profile now keeps its own: a Foundry profile starts on Foundry, and your subscription profiles start on their claude.ai sign-in. The first switch after updating gives an existing setup to the profile that is active at that moment.
+- With shared session history on, sessions from a Foundry profile join the shared list too, so they show up in your subscription profiles and the other way round.
+
 ## 1.4.11
 
 - Claude usage is live again. Recent Claude Desktop versions stopped saving their usage numbers, so Agent Profiles now asks Anthropic for them directly, using the sign-in Claude Desktop already has for each profile. The numbers refresh every couple of minutes, and the Refresh button asks right away.
