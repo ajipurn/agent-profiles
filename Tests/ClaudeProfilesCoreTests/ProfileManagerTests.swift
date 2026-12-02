@@ -35,6 +35,7 @@ final class ProfileManagerTests {
 
     func isSymlink(_ url: URL) -> Bool { DirectoryLink.isLink(url) } // a junction on Windows
     func isRealDir(_ url: URL) -> Bool { itemType(url) == .typeDirectory && !isSymlink(url) }
+    func exists(_ url: URL) -> Bool { itemType(url) != nil || isSymlink(url) } // dangling links count
 
     func profile(_ name: String) -> URL { pm.profilesDir.appendingPathComponent(name) }
 
@@ -134,6 +135,114 @@ final class ProfileManagerTests {
 
         try pm.switchTo(name: "main")
         #expect(pm.activeProfile() == "main")
+    }
+
+    // MARK: - Third-party provider setup (Claude-3p)
+
+    /// What Claude writes when a provider like Foundry is set up.
+    func makeRealThirdPartyDir(_ marker: String = "foundry") throws {
+        try write(marker, to: pm.thirdPartyDir.appendingPathComponent("configLibrary/_meta.json"))
+    }
+
+    func thirdPartyMarker() -> String? {
+        try? String(contentsOf: pm.thirdPartyDir.appendingPathComponent("configLibrary/_meta.json"), encoding: .utf8)
+    }
+
+    @Test func testThirdPartySetupStaysWithTheProfileThatMadeIt() throws {
+        try makeRealClaudeDir()
+        try pm.migrate(name: "main")
+        try pm.createProfile(name: "foundry")
+        try pm.switchTo(name: "foundry")
+        #expect(!exists(pm.thirdPartyDir)) // a new profile starts on claude.ai sign-in
+        try makeRealThirdPartyDir()
+
+        try pm.switchTo(name: "main")
+        #expect(!exists(pm.thirdPartyDir))
+        #expect(isRealDir(pm.thirdPartySlot(of: "foundry")))
+
+        try pm.switchTo(name: "foundry")
+        #expect(isSymlink(pm.thirdPartyDir))
+        #expect(thirdPartyMarker() == "foundry")
+
+        try pm.switchTo(name: "main")
+        #expect(!exists(pm.thirdPartyDir))
+        #expect(isRealDir(pm.thirdPartySlot(of: "foundry"))) // the link went, never the setup
+    }
+
+    @Test func testMigrationTakesTheExistingThirdPartySetup() throws {
+        try makeRealClaudeDir()
+        try makeRealThirdPartyDir()
+        try pm.migrate(name: "main")
+        #expect(isSymlink(pm.thirdPartyDir))
+        #expect(thirdPartyMarker() == "foundry")
+
+        try pm.createProfile(name: "work")
+        try pm.switchTo(name: "work")
+        #expect(!exists(pm.thirdPartyDir))
+    }
+
+    @Test func testThirdPartySetupFromBeforeProfilesKeptItApartGoesToTheActiveProfile() throws {
+        try pm.migrate(name: "foundry")
+        try pm.createProfile(name: "main")
+        try makeRealThirdPartyDir() // made by an older version while foundry was active
+
+        try pm.switchTo(name: "main")
+        #expect(!exists(pm.thirdPartyDir))
+        try pm.switchTo(name: "foundry")
+        #expect(thirdPartyMarker() == "foundry")
+    }
+
+    @Test func testEachProfileKeepsItsOwnThirdPartySetup() throws {
+        try pm.migrate(name: "foundry")
+        try makeRealThirdPartyDir("foundry")
+        try pm.createProfile(name: "bedrock")
+        try pm.switchTo(name: "bedrock")
+        try makeRealThirdPartyDir("bedrock")
+
+        try pm.switchTo(name: "foundry")
+        #expect(thirdPartyMarker() == "foundry")
+        try pm.switchTo(name: "bedrock")
+        #expect(thirdPartyMarker() == "bedrock")
+    }
+
+    @Test func testSwitchWithoutAnOwnerLeavesARealThirdPartyDirAlone() throws {
+        try pm.createProfile(name: "a")
+        try makeRealThirdPartyDir()
+
+        try pm.switchTo(name: "a") // nothing was active, so nobody owns it
+        #expect(isRealDir(pm.thirdPartyDir))
+        #expect(thirdPartyMarker() == "foundry")
+    }
+
+    @Test func testSwitchNeverClobbersAThirdPartySlot() throws {
+        try pm.migrate(name: "main")
+        try pm.createProfile(name: "work")
+        try write("old", to: pm.thirdPartySlot(of: "main").appendingPathComponent("configLibrary/_meta.json"))
+        try makeRealThirdPartyDir("new")
+
+        #expect(throws: ProfileError.refusedToClobber(pm.thirdPartyDir.path)) { try pm.switchTo(name: "work") }
+        #expect(pm.activeProfile() == "main")
+        #expect(isRealDir(pm.thirdPartyDir))
+        #expect(thirdPartyMarker() == "new")
+    }
+
+    @Test func testRenameAndDeleteCarryTheThirdPartySetup() throws {
+        try pm.migrate(name: "main")
+        try pm.createProfile(name: "foundry")
+        try pm.switchTo(name: "foundry")
+        try makeRealThirdPartyDir()
+        try pm.switchTo(name: "main")
+        try pm.switchTo(name: "foundry")
+
+        try pm.renameProfile("foundry", to: "azure")
+        #expect(isRealDir(pm.thirdPartySlot(of: "azure")))
+        #expect(!exists(pm.thirdPartySlot(of: "foundry")))
+        #expect(thirdPartyMarker() == "foundry") // link follows the rename
+
+        try pm.deleteProfile(name: "azure")
+        #expect(!exists(pm.thirdPartyDir))
+        #expect(!exists(pm.thirdPartySlot(of: "azure")))
+        #expect(pm.profiles() == ["main"])
     }
 
     // MARK: - Listing
