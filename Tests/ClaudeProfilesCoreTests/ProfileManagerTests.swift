@@ -824,6 +824,118 @@ final class ProfileManagerTests {
         }
     }
 
+    // MARK: - Third-party (Foundry) sessions in shared history
+
+    let foundryAcct = "a4fa6891-8936-4feb-b476-76027d14bef5"
+
+    /// What Claude writes once a provider like Foundry is set up and running:
+    /// the applied setup and the account it files sessions under.
+    func setUpThirdParty(deploymentMode: String = "3p") throws {
+        let dir = pm.thirdPartyDir
+        let id = "266bbc08-c5ad-4536-95fe-cbc02fac4083"
+        try write(#"{"appliedId":"\#(id)","entries":[]}"#, to: dir.appendingPathComponent("configLibrary/_meta.json"))
+        try write(#"{"inferenceProvider":"foundry"}"#, to: dir.appendingPathComponent("configLibrary/\(id).json"))
+        try write(#"{"deploymentMode":"\#(deploymentMode)"}"#, to: dir.appendingPathComponent("claude_desktop_config.json"))
+        try write(#"{"ownerAccountId":"\#(foundryAcct)"}"#, to: dir.appendingPathComponent("cowork-enabled-cli-ops.json"))
+    }
+
+    /// Claude on a provider files sessions under the local org; agent-mode
+    /// ones in the ids' 8-character folders.
+    var foundryCodeOrg: URL {
+        pm.thirdPartyDir.appendingPathComponent("claude-code-sessions/\(foundryAcct)/\(ProfileManager.localOrgID)")
+    }
+    var foundryAgentOrg: URL {
+        pm.thirdPartyDir.appendingPathComponent("local-agent-mode-sessions/\(foundryAcct.prefix(8))/00000000")
+    }
+
+    func contents(_ url: URL) -> Set<String> {
+        Set((try? fm.contentsOfDirectory(atPath: DirectoryLink.resolvingLinks(url).path)) ?? [])
+    }
+
+    /// main on its subscription, foundry set up on Foundry while active, both
+    /// with a session, then Claude quits (the relink that follows).
+    func shareMainAndFoundry(_ main: Acct) throws {
+        try makeRealClaudeDir()
+        try pm.migrate(name: main.profile)
+        try login(main)
+        try claudeWrite("s-main", as: main)
+        try pm.createProfile(name: "foundry")
+        try pm.enableSharedHistory(promoteActive: true)
+        try pm.switchTo(name: "foundry")
+        try pm.enableSharedHistory(promoteActive: true)
+        try setUpThirdParty()
+        try write("session", to: foundryCodeOrg.appendingPathComponent("s-foundry"))
+        try write("session", to: foundryAgentOrg.appendingPathComponent("agent-foundry"))
+        try pm.enableSharedHistory(promoteActive: true) // Claude quit
+    }
+
+    @Test func testThirdPartySessionsJoinSharedHistory() throws {
+        let main = Acct(profile: "main", acct: "acct-main", org: "11111111-1111-1111-1111-111111111111")
+        try shareMainAndFoundry(main)
+
+        // The setup went into foundry's slot, whose session trees are shared now.
+        #expect(isSymlink(pm.thirdPartyDir))
+        #expect(isSymlink(pm.thirdPartySlot(of: "foundry").appendingPathComponent("claude-code-sessions")))
+        // Claude on Foundry saves into real folders (it refuses links) and sees both.
+        #expect(isRealDir(foundryCodeOrg))
+        #expect(isRealDir(foundryAgentOrg))
+        #expect(contents(foundryCodeOrg) == ["s-main", "s-foundry"])
+        #expect(pm.liveOrgState() == .master)
+
+        try appSwitch(to: main)
+        #expect(!exists(pm.thirdPartyDir))
+        #expect(isRealDir(activeOrg(main)))
+        #expect(visibleSessions(main) == ["s-main", "s-foundry"])
+        try claudeWrite("s-main-2", as: main)
+
+        try appSwitch(to: Acct(profile: "foundry", acct: foundryAcct, org: ProfileManager.localOrgID))
+        #expect(isRealDir(foundryCodeOrg))
+        #expect(isRealDir(foundryAgentOrg))
+        #expect(contents(foundryCodeOrg) == ["s-main", "s-main-2", "s-foundry"])
+        #expect(contents(foundryAgentOrg).contains("agent-foundry"))
+    }
+
+    @Test func testThirdPartyProfileBackOnClaudeAiKeepsItsSubscriptionLive() throws {
+        let main = Acct(profile: "main", acct: "acct-main", org: "11111111-1111-1111-1111-111111111111")
+        let foundry1p = Acct(profile: "foundry", acct: "acct-foundry", org: "22222222-2222-2222-2222-222222222222")
+        try shareMainAndFoundry(main)
+        try login(foundry1p)
+        try setUpThirdParty(deploymentMode: "1p") // chose claude.ai sign-in again
+
+        try appSwitch(to: main)
+        try appSwitch(to: foundry1p)
+        #expect(isRealDir(activeOrg(foundry1p))) // Claude runs from the profile's own folder
+        #expect(isSymlink(foundryCodeOrg))
+        #expect(visibleSessions(foundry1p) == ["s-main", "s-foundry"])
+        #expect(pm.liveOrgState() == .master)
+    }
+
+    @Test func testDisableSharedHistoryGivesTheThirdPartySlotItsCopy() throws {
+        let main = Acct(profile: "main", acct: "acct-main", org: "11111111-1111-1111-1111-111111111111")
+        try shareMainAndFoundry(main)
+
+        try pm.disableSharedHistory()
+        let slotCode = pm.thirdPartySlot(of: "foundry").appendingPathComponent("claude-code-sessions")
+        #expect(isRealDir(slotCode))
+        #expect(isRealDir(foundryCodeOrg))
+        #expect(contents(foundryCodeOrg) == ["s-main", "s-foundry"])
+        #expect(isRealDir(foundryAgentOrg)) // kept in the short folder Claude uses
+    }
+
+    @Test func testRestoreResetsTheThirdPartySlotToo() throws {
+        let main = Acct(profile: "main", acct: "acct-main", org: "11111111-1111-1111-1111-111111111111")
+        try shareMainAndFoundry(main)
+        let backup = try #require(try fm.contentsOfDirectory(atPath: home.path)
+            .filter { $0.hasPrefix("claude-session-backup-") }
+            .map { home.appendingPathComponent($0) }
+            .first { exists($0.appendingPathComponent("_third-party/foundry/claude-code-sessions")) })
+
+        try pm.restoreFromBackup(backup)
+        let slotCode = pm.thirdPartySlot(of: "foundry").appendingPathComponent("claude-code-sessions")
+        #expect(isRealDir(slotCode)) // no link left dangling into the archived pile
+        #expect(contents(foundryCodeOrg) == ["s-foundry"])
+    }
+
     /// An account that logged in and opened a session before it was linked owns a
     /// real "island" of its own sessions, disconnected from the shared pile. The
     /// next promoting relink must fold the pile into it — nothing lost, all visible.
