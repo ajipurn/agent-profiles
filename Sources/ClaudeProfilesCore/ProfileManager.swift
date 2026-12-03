@@ -98,16 +98,28 @@ public final class ProfileManager: Sendable {
 
     /// What Claude checks at launch: a provider setup is applied in `dir`
     /// (its config library), and claude.ai sign-in was not chosen over it.
-    func startsOnThirdParty(_ dir: URL) -> Bool {
+    func startsOnThirdParty(_ dir: URL) -> Bool { appliedThirdPartySetup(in: dir) != nil }
+
+    /// The setup Claude starts on from `dir`, if it starts on a provider.
+    private func appliedThirdPartySetup(in dir: URL) -> [String: Any]? {
         func json(_ url: URL) -> [String: Any]? {
             (try? Data(contentsOf: url)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
         }
         let library = dir.appendingPathComponent("configLibrary")
         guard let applied = json(library.appendingPathComponent("_meta.json"))?["appliedId"] as? String,
               UUID(uuidString: applied) != nil,
-              let setup = json(library.appendingPathComponent("\(applied).json")), !setup.isEmpty
-        else { return false }
-        return json(dir.appendingPathComponent("claude_desktop_config.json"))?["deploymentMode"] as? String != "1p"
+              let setup = json(library.appendingPathComponent("\(applied).json")), !setup.isEmpty,
+              json(dir.appendingPathComponent("claude_desktop_config.json"))?["deploymentMode"] as? String != "1p"
+        else { return nil }
+        return setup
+    }
+
+    /// The provider Claude runs on for `name` instead of its claude.ai
+    /// sign-in, or nil when it starts on claude.ai.
+    public func thirdPartyProvider(profile name: String) -> ThirdPartyProvider? {
+        let slot = thirdPartySlot(of: name)
+        guard isRealDirectory(slot), let setup = appliedThirdPartySetup(in: slot) else { return nil }
+        return ThirdPartyProvider(id: setup["inferenceProvider"] as? String)
     }
 
     private func orgIDs(of sessionHome: SessionHome) -> Set<String> {

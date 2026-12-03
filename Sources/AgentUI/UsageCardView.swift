@@ -472,17 +472,37 @@ public struct AccountRowView: View {
                         Text("Most left")
                             .font(.system(size: 9.5, weight: .semibold))
                             .foregroundStyle(Color.green)
+                    } else if let note = account.note {
+                        Text(note)
+                            .font(.system(size: 9.5, weight: .medium))
+                            .foregroundStyle(.secondary)
                     }
                 }
                 .layoutPriority(1)
                 Spacer(minLength: 8)
-                TimelineView(.periodic(from: .now, by: 30)) { context in
+                if account.noLimit {
+                    // Empty columns keep the row as tall as the others.
                     HStack(spacing: Self.columnSpacing) {
-                        WindowColumn(limit: account.session, now: context.date, showsReset: showsResets)
-                        WindowColumn(limit: account.weekly, now: context.date, showsReset: showsResets)
+                        WindowColumn(limit: nil, now: .now, showsReset: showsResets)
+                        WindowColumn(limit: nil, now: .now, showsReset: showsResets)
                     }
+                    .hidden()
+                    .overlay(alignment: .topLeading) {
+                        Text(UsageFormat.noLimit)
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    .fixedSize()
+                } else {
+                    TimelineView(.periodic(from: .now, by: 30)) { context in
+                        HStack(spacing: Self.columnSpacing) {
+                            WindowColumn(limit: account.session, now: context.date, showsReset: showsResets)
+                            WindowColumn(limit: account.weekly, now: context.date, showsReset: showsResets)
+                        }
+                    }
+                    .fixedSize()
                 }
-                .fixedSize()
             }
             .padding(.horizontal, Self.inset)
             .padding(.vertical, 7)
@@ -499,7 +519,9 @@ public struct AccountRowView: View {
         .animation(.easeOut(duration: 0.12), value: hovering)
         .help(tooltip)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(title): \(UsageFormat.percent(account.session?.remaining)) of session, \(UsageFormat.percent(account.weekly?.remaining)) of week left")
+        .accessibilityLabel(account.noLimit
+            ? "\(title): \(UsageFormat.noLimit.lowercased())"
+            : "\(title): \(UsageFormat.percent(account.session?.remaining)) of session, \(UsageFormat.percent(account.weekly?.remaining)) of week left")
     }
 
     /// Initials, or an arrow while hovered: "switch to this one".
@@ -529,6 +551,9 @@ public struct AccountRowView: View {
             return text
         }
         // The name first: a long one is cut short in the row.
+        if account.noLimit {
+            return [title, "No 5-hour or weekly limit" + (account.note.map { " (\($0))" } ?? "")].joined(separator: "\n")
+        }
         return [title, line("Session (5h)", account.session), line("Weekly", account.weekly)].joined(separator: "\n")
     }
 
@@ -596,12 +621,15 @@ public struct ProviderSwitcherView: View {
         public let remaining: Double?
         /// A status-page incident is open for this provider.
         public let hasIncident: Bool
+        /// Its account has no limits: "∞" instead of a percentage.
+        public let noLimit: Bool
         public var id: String { style.id }
 
-        public init(style: ProviderStyle, remaining: Double?, hasIncident: Bool = false) {
+        public init(style: ProviderStyle, remaining: Double?, hasIncident: Bool = false, noLimit: Bool = false) {
             self.style = style
             self.remaining = remaining
             self.hasIncident = hasIncident
+            self.noLimit = noLimit
         }
     }
 
@@ -649,7 +677,9 @@ public struct ProviderSwitcherView: View {
 
     @ViewBuilder
     private func label(_ tile: Tile, isSelected: Bool) -> some View {
-        let percent = Text(tile.id == "overview" ? "All" : UsageFormat.compact(tile.remaining, showsUsed: showsUsed))
+        let percent = Text(tile.id == "overview" ? "All"
+                           : tile.noLimit ? UsageFormat.noLimitSymbol
+                           : UsageFormat.compact(tile.remaining, showsUsed: showsUsed))
             .font(.system(size: compact ? 9.5 : 11, weight: .medium))
             .monospacedDigit()
             .foregroundStyle(.secondary)

@@ -67,6 +67,10 @@ other AI coding tools, so you see everything in one panel.
   else the account has: Claude's per-model weekly limits and extra usage
   spend, Codex Spark windows, credits, workspace credit limits and limit
   resets.
+- **No limit** for a Claude profile on Microsoft Foundry, Amazon Bedrock,
+  Google Vertex AI, a gateway or an API key: these bill per use, so the card
+  and menu bar say so instead of showing percentages, and the profile is never
+  suggested as the one with the most left.
 - **Pace.** A bar turns yellow when the current burn rate would leave less
   than 10% at the reset, and red, with the projected run-out time, when it
   would run out first. A tick marks where an even burn would be.

@@ -93,6 +93,39 @@ final class AgentCLITests {
         #expect((codex?["account"] as? [String: Any])?["email"] as? String == "me@example.com")
     }
 
+    /// Claude on Microsoft Foundry for `profile`, as Claude leaves it in the
+    /// profile's third-party slot.
+    func setUpFoundry(for profile: String) throws {
+        let slot = ProfileManager(home: home).profilesDir.appendingPathComponent("_third-party/\(profile)")
+        let id = "266bbc08-c5ad-4536-95fe-cbc02fac4083"
+        let files = [
+            "configLibrary/_meta.json": #"{"appliedId":"\#(id)","entries":[]}"#,
+            "configLibrary/\(id).json": #"{"inferenceProvider":"foundry"}"#,
+            "claude_desktop_config.json": #"{"deploymentMode":"3p"}"#,
+        ]
+        for (path, text) in files {
+            let url = slot.appendingPathComponent(path)
+            try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try text.write(to: url, atomically: true, encoding: .utf8)
+        }
+    }
+
+    @Test func profilesOnAProviderHaveNoLimit() async throws {
+        try setUpClaude()
+        try setUpFoundry(for: "work")
+        #expect(await run([]).out.hasPrefix("Claude Desktop  work: no limit (Microsoft Foundry)\n"))
+        let status = try object(await run(["status", "--json"]).out)
+        #expect((status["claude"] as? [String: Any])?["provider"] as? String == "foundry")
+
+        #expect(await run(["usage", "claude"]).out == """
+            personal  no usage seen yet
+            work      no limit (Microsoft Foundry)
+            """)
+        let usage = try #require(try JSONSerialization.jsonObject(with: Data(await run(["usage", "claude", "--json"]).out.utf8))
+            as? [[String: Any]])
+        #expect(usage.map { $0["provider"] as? String } == [nil, "foundry"])
+    }
+
     @Test func listMarksTheActiveOnes() async throws {
         try setUpClaude()
         try setUpCodex()

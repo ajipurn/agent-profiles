@@ -21,11 +21,29 @@ enum ClaudeDemo {
                 try writeUsage(into: manager.profilesDir.appendingPathComponent(sample.name),
                                fiveHourUsed: sample.fiveHour, sevenDayUsed: sample.sevenDay)
             }
+            try manager.createProfile(name: "foundry")
+            try writeFoundrySetup(into: manager.profilesDir.appendingPathComponent("_third-party/foundry"))
             try writeSessionLogs(into: home)
         } catch {
             NSLog("[Agent Profiles] Claude preview setup failed: %@", error.localizedDescription)
         }
         return home
+    }
+
+    /// A Microsoft Foundry setup as Claude leaves it in a profile's
+    /// third-party slot, with no credentials.
+    private static func writeFoundrySetup(into slot: URL) throws {
+        let id = UUID().uuidString.lowercased()
+        let files = [
+            "configLibrary/_meta.json": #"{"appliedId":"\#(id)","entries":[{"id":"\#(id)","name":"Default"}]}"#,
+            "configLibrary/\(id).json": #"{"inferenceProvider":"foundry"}"#,
+            "claude_desktop_config.json": #"{"deploymentMode":"3p"}"#,
+        ]
+        for (path, text) in files {
+            let url = slot.appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try text.write(to: url, atomically: true, encoding: .utf8)
+        }
     }
 
     /// A month of made-up Claude Code and Codex session logs for the Cost

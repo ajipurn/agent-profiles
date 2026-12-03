@@ -20,7 +20,12 @@ extension AppState {
             }
             card.account = active
             card.badge = activeCLIProfile == active ? "Desktop · CLI" : "Desktop"
-            if let usage = usage[active] {
+            if let provider = thirdPartyProviders[active] {
+                card.noLimit = true
+                card.subtitle = provider.shortName
+                card.placeholder = "No limit. This profile runs Claude on \(provider.name), "
+                    + "which bills per use instead of having 5\u{2011}hour and weekly limits." // a hyphen that never breaks the line
+            } else if let usage = usage[active] {
                 card.subtitle = UsageFormat.updatedText(usage.asOf)
                 card.isStale = claude.isRunning && Date().timeIntervalSince(usage.asOf) > Self.staleAfter
                 let outdated = card.isStale
@@ -62,6 +67,10 @@ extension AppState {
     var menuAccounts: [UsageAccount] {
         guard mode == .ready else { return [] }
         return allProfiles.filter { $0 != activeProfile }.map { name in
+            if let provider = thirdPartyProviders[name] {
+                return UsageAccount(id: name, title: name, session: nil, weekly: nil,
+                                    noLimit: true, note: provider.shortName)
+            }
             let profileUsage = usage[name]
             return UsageAccount(id: name, title: name,
                                 session: Self.limit("Session", profileUsage?.fiveHour, window: 5 * 3600),
