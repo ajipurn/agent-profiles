@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.14
+
+- Claude profiles that run on Microsoft Foundry (or Amazon Bedrock, Google Vertex AI, a gateway or an API key) now say "No limit". These providers bill per use and have no 5-hour or weekly limit, but the card used to show the numbers of the profile's claude.ai sign-in. The menu bar now shows full bars and ∞, the account list shows "No limit" and puts the profile last, and the profile is never suggested as the one with the most left or recorded in History.
+- `agent-profiles status` and `agent-profiles usage` print "no limit (Microsoft Foundry)" for such a profile, and their JSON names the provider.
+
 ## 1.4.13
 
 - Fixed 1.4.12 putting the wrong profile on a third-party provider. If you had set up Microsoft Foundry (or Bedrock, Vertex or a gateway) with an older version, 1.4.12 gave that setup to whichever profile was active when it updated, which was not always the one you made it in. Agent Profiles now keeps its own record of which profile each new setup belongs to, and asks you about an older one at the next switch: keep it in the profile you choose, or set it aside.
