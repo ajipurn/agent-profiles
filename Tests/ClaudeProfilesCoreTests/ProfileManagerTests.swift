@@ -992,6 +992,24 @@ final class ProfileManagerTests {
         #expect(contents(foundryAgentOrg).contains("agent-foundry"))
     }
 
+    @Test func testThirdPartyProviderIsThatOfTheSetupClaudeStartsOn() throws {
+        try makeRealClaudeDir()
+        try pm.migrate(name: "main")
+        try pm.createProfile(name: "foundry")
+        try pm.switchTo(name: "foundry")
+        #expect(pm.thirdPartyProvider(profile: "foundry") == nil) // on claude.ai until set up
+        try setUpThirdParty()
+
+        try pm.switchTo(name: "main") // the setup goes into foundry's slot
+        #expect(pm.thirdPartyProvider(profile: "foundry") == ThirdPartyProvider(id: "foundry"))
+        #expect(pm.thirdPartyProvider(profile: "main") == nil)
+
+        try pm.switchTo(name: "foundry") // active: Claude-3p links to the slot
+        #expect(pm.thirdPartyProvider(profile: "foundry")?.name == "Microsoft Foundry")
+        try setUpThirdParty(deploymentMode: "1p") // chose claude.ai sign-in again
+        #expect(pm.thirdPartyProvider(profile: "foundry") == nil)
+    }
+
     @Test func testThirdPartyProfileBackOnClaudeAiKeepsItsSubscriptionLive() throws {
         let main = Acct(profile: "main", acct: "acct-main", org: "11111111-1111-1111-1111-111111111111")
         let foundry1p = Acct(profile: "foundry", acct: "acct-foundry", org: "22222222-2222-2222-2222-222222222222")

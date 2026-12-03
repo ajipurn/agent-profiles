@@ -324,8 +324,9 @@ struct StatusPanelView: View {
                                                     accent: .accentColor),
                                remaining: nil, hasIncident: false))
         }
-        tiles.append(.init(style: .claude, remaining: claude.cardModel.sessionRemaining,
-                           hasIncident: status.incidents["claude"] != nil))
+        let claudeModel = claude.cardModel
+        tiles.append(.init(style: .claude, remaining: claudeModel.sessionRemaining,
+                           hasIncident: status.incidents["claude"] != nil, noLimit: claudeModel.noLimit))
         tiles.append(.init(style: .codex, remaining: codex.cardModel.sessionRemaining,
                            hasIncident: status.incidents["codex"] != nil))
         for provider in extras.active {

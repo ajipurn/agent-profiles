@@ -82,7 +82,13 @@ private struct OverviewRow: View {
                     .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 6)
-                if card.limits.isEmpty {
+                if card.noLimit {
+                    Text(UsageFormat.noLimit)
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .fixedSize()
+                } else if card.limits.isEmpty {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(.tertiary)
@@ -124,7 +130,7 @@ private struct OverviewRow: View {
 
     private var subtitle: String {
         let card = row.card
-        if card.limits.isEmpty, let text = card.notice ?? card.placeholder { return text }
+        if card.limits.isEmpty, let text = card.notice ?? (card.noLimit ? nil : card.placeholder) { return text }
         return card.account.map { UsageFormat.personal($0, hide: hidePersonal) } ?? card.badge ?? ""
     }
 
@@ -136,7 +142,8 @@ private struct OverviewRow: View {
     }
 
     private var tooltip: String {
-        row.card.limits.map { limit in
+        if row.card.noLimit { return row.card.placeholder ?? UsageFormat.noLimit }
+        return row.card.limits.map { limit in
             var line = "\(limit.fullTitle): \(UsageFormat.percent(limit.remaining)) left"
             if let reset = UsageFormat.resetText(limit.resetsAt, clock: UsageDisplay.resetAsClock) {
                 line += " · " + reset.lowercased()

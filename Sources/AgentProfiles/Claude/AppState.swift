@@ -22,6 +22,9 @@ final class AppState: ObservableObject {
     @Published var allProfiles: [String] = []   // one list: every name, Desktop and/or CLI
     @Published var cliCreated: Set<String> = [] // names that have a CLI config dir
     @Published var thirdPartyProfiles: Set<String> = [] // Desktop profiles with their own provider setup
+    /// Desktop profiles Claude runs on a provider for: billed per use, so
+    /// they have no limits, no usage to ask for and nothing for History.
+    @Published var thirdPartyProviders: [String: ThirdPartyProvider] = [:]
     @Published var activeCLIProfile: String?    // nil = default ~/.claude
     @Published var cliSetUp = false
     @Published var cliDefaultHidden = false
@@ -49,7 +52,7 @@ final class AppState: ObservableObject {
         // The usage scan is async, so the menu bar's first frame used to
         // flash the no-data fallback icon. Reading just the active profile's
         // cache here (a handful of small files) keeps launch on the gauge.
-        if let active = activeProfile, let u = manager.usage(profile: active) {
+        if let active = activeProfile, thirdPartyProviders[active] == nil, let u = manager.usage(profile: active) {
             usage[active] = u
         }
         // Scripts in _cli/bin were written by whichever app version ran setup;
@@ -91,6 +94,7 @@ final class AppState: ObservableObject {
         profiles = manager.profiles()
         activeProfile = manager.activeProfile()
         thirdPartyProfiles = Set(profiles.filter(manager.hasThirdPartySetup(profile:)))
+        thirdPartyProviders = Self.providers(of: profiles, manager)
         sharedHistoryEnabled = manager.sharedHistoryEnabled
         // One list for both worlds. A profile is "tagged" for a context once its
         // dir exists there; dirs are created on first use. The *login* can never
@@ -189,9 +193,18 @@ final class AppState: ObservableObject {
         cacheWatcher = source
     }
 
+    nonisolated static func providers(of names: [String], _ manager: ProfileManager) -> [String: ThirdPartyProvider] {
+        var out: [String: ThirdPartyProvider] = [:]
+        for name in names {
+            if let provider = manager.thirdPartyProvider(profile: name) { out[name] = provider }
+        }
+        return out
+    }
+
     /// Scans every profile's cache off the main thread and asks for live
-    /// numbers where Claude's sign-in allows; the newer reading wins. Runs
-    /// are coalesced. `force` (the Refresh button) asks again right away.
+    /// numbers where Claude's sign-in allows; the newer reading wins. Profiles
+    /// on a provider have none. Runs are coalesced. `force` (the Refresh
+    /// button) asks again right away.
     func refreshUsage(force: Bool = false) {
         guard !usageScanRunning else { return }
         usageScanRunning = true
@@ -199,9 +212,11 @@ final class AppState: ObservableObject {
         let manager = manager
         let liveUsage = liveUsage
         Task.detached(priority: .utility) {
+            // A provider set up or dropped in Claude shows within a scan.
+            let providers = Self.providers(of: names, manager)
             // One task per profile: the scans and asks are independent.
             let map = await withTaskGroup(of: (String, ProfileUsage?).self) { group in
-                for name in names {
+                for name in names where providers[name] == nil {
                     group.addTask {
                         let cached = manager.usage(profile: name)
                         let live = await liveUsage?.usage(profile: name, login: manager.desktopLogin(profile: name),
@@ -218,6 +233,7 @@ final class AppState: ObservableObject {
                 return out
             }
             await MainActor.run {
+                self.thirdPartyProviders = providers
                 self.usage = map
                 self.usageScanRunning = false
                 self.lastUsageScan = Date()

@@ -465,6 +465,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             card = displayedProvider == .claude ? state.cardModel : codex.cardModel
             (session, weekly) = (card.sessionRemaining, card.weeklyRemaining)
         }
+        if card.noLimit {
+            // Nothing to run out of: full meters, and "∞" for the percentage.
+            button.image = UsageIcon.image(session: 100, weekly: 100, dimmed: false)
+            if Preferences.showPercent {
+                button.attributedTitle = NSAttributedString(
+                    string: UsageFormat.noLimitSymbol,
+                    attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)])
+            } else {
+                button.title = ""
+            }
+            return
+        }
         button.image = UsageIcon.image(session: session, weekly: weekly,
                                        dimmed: card.isStale || (session == nil && weekly == nil))
         if Preferences.showPercent, let value = Preferences.menuBarMetric.value(session: session, weekly: weekly) {
@@ -479,7 +491,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func statusTooltip() -> String {
         var lines = ["Agent Profiles"]
         if state.mode == .ready, let active = state.activeProfile {
-            if let usage = state.usage[active] {
+            if let provider = state.thirdPartyProviders[active] {
+                lines.append("Claude: \(active) — no limit on \(provider.name)")
+            } else if let usage = state.usage[active] {
                 lines.append("Claude: \(active)\n\(usage.tooltip)")
             } else {
                 lines.append("Claude: \(active) — no usage data yet")
