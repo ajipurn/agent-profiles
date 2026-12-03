@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.13
+
+- Fixed 1.4.12 putting the wrong profile on a third-party provider. If you had set up Microsoft Foundry (or Bedrock, Vertex or a gateway) with an older version, 1.4.12 gave that setup to whichever profile was active when it updated, which was not always the one you made it in. Agent Profiles now keeps its own record of which profile each new setup belongs to, and asks you about an older one at the next switch: keep it in the profile you choose, or set it aside.
+- To undo a setup that went to the wrong profile, open Settings, Claude, and choose Remove Third-Party Setup… in that profile's menu. The profile starts with its claude.ai sign-in again; the setup is kept in Claude-Profiles/_third-party/_set-aside, not deleted. Profiles with their own setup are tagged "Third-party".
+
 ## 1.4.12
 
 - Profiles that run Claude on a third-party provider no longer take over the others. When one profile set up Microsoft Foundry (or Bedrock, Vertex or a gateway) in Claude's developer mode, every profile started on that provider, because Claude keeps that setup in a separate folder that all profiles shared. Each profile now keeps its own: a Foundry profile starts on Foundry, and your subscription profiles start on their claude.ai sign-in. The first switch after updating gives an existing setup to the profile that is active at that moment.
