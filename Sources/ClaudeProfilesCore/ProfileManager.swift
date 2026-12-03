@@ -8,6 +8,7 @@ public enum ProfileError: LocalizedError, Equatable {
     case refusedToClobber(String)
     case nothingToMigrate
     case invalidBackup(String)
+    case unclaimedThirdParty
 
     public var errorDescription: String? {
         switch self {
@@ -23,6 +24,8 @@ public enum ProfileError: LocalizedError, Equatable {
             return "The Claude directory is already managed; migration is not needed."
         case .invalidBackup(let name):
             return "“\(name)” is not a session backup folder (no profile session trees inside)."
+        case .unclaimedThirdParty:
+            return "Claude has a third-party provider setup that no profile is known to own. Choose the profile it belongs to, or set it aside, first."
         }
     }
 }
@@ -127,6 +130,10 @@ public final class ProfileManager: Sendable {
     // renaming a profile would log its CLI side out (path = Keychain identity).
     private var orderFile: URL { profilesDir.appendingPathComponent("_order") }
     private var autoSetupDisabledFile: URL { profilesDir.appendingPathComponent("_auto-setup-disabled") }
+    // The profile that was active when `Claude-3p` was last left empty: a setup
+    // Claude makes there afterwards is that profile's. Claude itself records
+    // nothing that ties a setup to the profile it was made in.
+    private var thirdPartyOwnerFile: URL { profilesDir.appendingPathComponent("_third-party-owner") }
 
     // MARK: - Inspection
 
@@ -215,7 +222,7 @@ public final class ProfileManager: Sendable {
             throw ProfileError.nothingToMigrate
         }
         try pointClaudeDir(at: dest)
-        try stowThirdParty(owner: name) // the third-party setup Claude had goes with its data
+        try stowThirdParty(owner: name, known: true) // the setup Claude had goes with its data
         try pointThirdPartyDir(for: name)
         if itemExists(autoSetupDisabledFile) { try fm.removeItem(at: autoSetupDisabledFile) }
     }
@@ -224,6 +231,11 @@ public final class ProfileManager: Sendable {
         let dest = profilesDir.appendingPathComponent(name)
         guard isRealDirectory(dest) else { throw ProfileError.profileNotFound(name) }
         try stowThirdParty(owner: activeProfile())
+        // A setup no profile is known to own stays put until claimed; it must not
+        // block a profile that has its own (checked before anything moves).
+        if isRealDirectory(thirdPartyDir), isRealDirectory(thirdPartySlot(of: name)) {
+            throw ProfileError.unclaimedThirdParty
+        }
         try pointClaudeDir(at: dest)
         try pointThirdPartyDir(for: name)
     }
@@ -245,6 +257,63 @@ public final class ProfileManager: Sendable {
         return name
     }
 
+    // MARK: - Third-party provider setups
+
+    /// True when the profile keeps its own third-party setup (Foundry, Bedrock,
+    /// Vertex, a gateway), so Claude starts on that provider in it.
+    public func hasThirdPartySetup(profile name: String) -> Bool { isRealDirectory(thirdPartySlot(of: name)) }
+
+    /// A real `Claude-3p` that no profile is known to own — one made before
+    /// profiles kept it apart. Until it is claimed, it serves every profile
+    /// that has no setup of its own, so ask before switching.
+    public var hasUnclaimedThirdParty: Bool {
+        guard isRealDirectory(thirdPartyDir) else { return false }
+        guard let active = activeProfile() else { return true }
+        return thirdPartyOwner() != active
+    }
+
+    /// Give an unclaimed `Claude-3p` to `name` (it must have no setup of its
+    /// own), or set it aside when nil. Then `Claude-3p` follows the active
+    /// profile again. Needs Claude quit. Returns where a set-aside setup went.
+    @discardableResult
+    public func claimThirdParty(for name: String?, now: Date = Date()) throws -> URL? {
+        guard isRealDirectory(thirdPartyDir) else { return nil }
+        var setAside: URL?
+        if let name {
+            guard isRealDirectory(profilesDir.appendingPathComponent(name)) else { throw ProfileError.profileNotFound(name) }
+            try stowThirdParty(owner: name, known: true)
+        } else {
+            setAside = try setAsideThirdParty(thirdPartyDir, label: "unclaimed", now: now)
+        }
+        if let active = activeProfile() { try pointThirdPartyDir(for: active) }
+        return setAside
+    }
+
+    /// Take the profile's third-party setup away, so Claude starts on its
+    /// claude.ai sign-in again. The setup is set aside, not deleted. Needs
+    /// Claude quit when the profile is active. Returns where it went.
+    @discardableResult
+    public func removeThirdPartySetup(of name: String, now: Date = Date()) throws -> URL? {
+        let slot = thirdPartySlot(of: name)
+        guard isRealDirectory(slot) else { return nil }
+        let active = activeProfile() == name
+        if active, isSymlink(thirdPartyDir) { try DirectoryLink.remove(at: thirdPartyDir) }
+        let dst = try setAsideThirdParty(slot, label: name, now: now)
+        if active { try pointThirdPartyDir(for: name) }
+        return dst
+    }
+
+    /// `_third-party/_set-aside/<label>-<timestamp>`: kept for recovery, used by no profile.
+    private func setAsideThirdParty(_ dir: URL, label: String, now: Date) throws -> URL {
+        let parent = thirdPartySlotsDir.appendingPathComponent("_set-aside")
+        try fm.createDirectory(at: parent, withIntermediateDirectories: true)
+        var dst = parent.appendingPathComponent("\(label)-\(timestamp(now))")
+        var n = 2
+        while itemExists(dst) { dst = parent.appendingPathComponent("\(label)-\(timestamp(now))-\(n)"); n += 1 }
+        try fm.moveItem(at: dir, to: dst)
+        return dst
+    }
+
     // MARK: - Rename / delete
 
     /// Rename a profile. If it is the active one, the symlink is repointed —
@@ -263,6 +332,7 @@ public final class ProfileManager: Sendable {
         let wasActive = activeProfile() == name
         try fm.moveItem(at: src, to: dst)
         if itemExists(slot) { try fm.moveItem(at: slot, to: newSlot) }
+        if thirdPartyOwner() == name { try setThirdPartyOwner(newName) }
         if wasActive { // keep the links valid
             try pointClaudeDir(at: dst)
             try pointThirdPartyDir(for: newName)
@@ -281,6 +351,7 @@ public final class ProfileManager: Sendable {
             try Data().write(to: autoSetupDisabledFile, options: .atomic)
         }
         if wasActive {
+            if !itemExists(thirdPartySlot(of: name)) { try stowThirdParty(owner: name) } // goes with the profile
             try DirectoryLink.remove(at: claudeDir)
             if isSymlink(thirdPartyDir) { try DirectoryLink.remove(at: thirdPartyDir) }
         }
@@ -295,6 +366,7 @@ public final class ProfileManager: Sendable {
         }
         let slot = thirdPartySlot(of: name)
         if itemExists(slot) { try DirectoryLink.removeTree(at: slot) }
+        if thirdPartyOwner() == name { try setThirdPartyOwner(nil) }
     }
 
     /// Merge every profile's session trees into `_shared-sessions` and symlink them back.
@@ -316,7 +388,7 @@ public final class ProfileManager: Sendable {
         let active = promoteActive ? activeProfile() : nil
         if let active, isRealDirectory(thirdPartyDir), !itemExists(thirdPartySlot(of: active)) {
             try stowThirdParty(owner: active)
-            try pointThirdPartyDir(for: active)
+            if !itemExists(thirdPartyDir) { try pointThirdPartyDir(for: active) }
         }
 
         // Backup first: copy every real (not yet symlinked) session tree.
@@ -736,12 +808,13 @@ public final class ProfileManager: Sendable {
         }
     }
 
-    /// A real `Claude-3p` is a third-party setup Claude made while `owner` was
-    /// active (or one from before profiles kept it apart): move it into that
-    /// profile's slot, so it starts on that provider and no other profile does.
-    /// Without an owner it is left where it is.
-    private func stowThirdParty(owner: String?) throws {
-        guard let owner, isRealDirectory(thirdPartyDir) else { return }
+    /// Move a real `Claude-3p` into `owner`'s slot, so it starts on that provider
+    /// and no other profile does — but only when it is known to be `owner`'s:
+    /// made after `Claude-3p` was left empty for `owner` (or `known`, as in
+    /// migration, where Claude's data has one owner). Any other real one, such as
+    /// a setup from before profiles kept it apart, is left for `claimThirdParty`.
+    private func stowThirdParty(owner: String?, known: Bool = false) throws {
+        guard let owner, isRealDirectory(thirdPartyDir), known || thirdPartyOwner() == owner else { return }
         let slot = thirdPartySlot(of: owner)
         guard !itemExists(slot) else { throw ProfileError.refusedToClobber(thirdPartyDir.path) }
         try fm.createDirectory(at: thirdPartySlotsDir, withIntermediateDirectories: true)
@@ -759,8 +832,24 @@ public final class ProfileManager: Sendable {
             }
             try fm.createDirectory(at: thirdPartyDir.deletingLastPathComponent(), withIntermediateDirectories: true)
             try DirectoryLink.replace(at: thirdPartyDir, pointingTo: slot)
-        } else if isSymlink(thirdPartyDir) {
-            try DirectoryLink.remove(at: thirdPartyDir)
+            try setThirdPartyOwner(nil)
+        } else {
+            if isSymlink(thirdPartyDir) { try DirectoryLink.remove(at: thirdPartyDir) }
+            if !itemExists(thirdPartyDir) { try setThirdPartyOwner(name) } // what Claude makes next is name's
+        }
+    }
+
+    private func thirdPartyOwner() -> String? {
+        (try? String(contentsOf: thirdPartyOwnerFile, encoding: .utf8))?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func setThirdPartyOwner(_ name: String?) throws {
+        if let name {
+            try fm.createDirectory(at: profilesDir, withIntermediateDirectories: true)
+            try (name + "\n").write(to: thirdPartyOwnerFile, atomically: true, encoding: .utf8)
+        } else if itemExists(thirdPartyOwnerFile) {
+            try fm.removeItem(at: thirdPartyOwnerFile)
         }
     }
 

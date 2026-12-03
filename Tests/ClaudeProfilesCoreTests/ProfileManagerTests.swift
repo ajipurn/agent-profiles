@@ -181,15 +181,112 @@ final class ProfileManagerTests {
         #expect(!exists(pm.thirdPartyDir))
     }
 
-    @Test func testThirdPartySetupFromBeforeProfilesKeptItApartGoesToTheActiveProfile() throws {
+    /// Profiles set up by an older version: it wrote no record of who was
+    /// active when `Claude-3p` was empty, so a setup there has no known owner.
+    func forgetThirdPartyOwner() throws {
+        let file = pm.profilesDir.appendingPathComponent("_third-party-owner")
+        if exists(file) { try fm.removeItem(at: file) }
+    }
+
+    /// The 1.4.12 bug: a setup made in foundry, then profiles switched with an
+    /// older version, went to whichever profile was active at the update.
+    @Test func testSetupFromAnOlderVersionIsNotGivenToTheActiveProfile() throws {
         try pm.migrate(name: "foundry")
         try pm.createProfile(name: "main")
-        try makeRealThirdPartyDir() // made by an older version while foundry was active
+        try pm.switchTo(name: "main")
+        try forgetThirdPartyOwner()
+        try makeRealThirdPartyDir() // shared by every profile back then
+        #expect(pm.hasUnclaimedThirdParty)
 
+        try pm.switchTo(name: "foundry") // not guessed onto main on the way out
+        #expect(!pm.hasThirdPartySetup(profile: "main"))
+        #expect(isRealDir(pm.thirdPartyDir))
+        #expect(pm.hasUnclaimedThirdParty)
+
+        try pm.claimThirdParty(for: "foundry")
+        #expect(!pm.hasUnclaimedThirdParty)
+        #expect(pm.hasThirdPartySetup(profile: "foundry"))
+        #expect(isSymlink(pm.thirdPartyDir))
         try pm.switchTo(name: "main")
         #expect(!exists(pm.thirdPartyDir))
         try pm.switchTo(name: "foundry")
         #expect(thirdPartyMarker() == "foundry")
+    }
+
+    @Test func testClaimingAnInactiveProfileLeavesTheActiveOneOnSignIn() throws {
+        try pm.migrate(name: "main")
+        try pm.createProfile(name: "foundry")
+        try forgetThirdPartyOwner()
+        try makeRealThirdPartyDir()
+
+        try pm.claimThirdParty(for: "foundry")
+        #expect(!exists(pm.thirdPartyDir)) // main has none
+        #expect(pm.hasThirdPartySetup(profile: "foundry"))
+        try makeRealThirdPartyDir("main-setup") // made while main is active: main's
+        #expect(!pm.hasUnclaimedThirdParty)
+        try pm.switchTo(name: "foundry")
+        #expect(thirdPartyMarker() == "foundry")
+        try pm.switchTo(name: "main")
+        #expect(thirdPartyMarker() == "main-setup")
+    }
+
+    @Test func testSettingAsideAnUnclaimedSetupKeepsItForRecovery() throws {
+        try pm.migrate(name: "main")
+        try forgetThirdPartyOwner()
+        try makeRealThirdPartyDir()
+
+        let aside = try #require(try pm.claimThirdParty(for: nil))
+        #expect(!exists(pm.thirdPartyDir))
+        #expect(!pm.hasUnclaimedThirdParty)
+        #expect(try String(contentsOf: aside.appendingPathComponent("configLibrary/_meta.json"), encoding: .utf8)
+            == "foundry")
+        #expect(pm.profiles() == ["main"]) // never listed as a profile
+    }
+
+    @Test func testSwitchRefusesToLetAnUnclaimedSetupBlockAProfilesOwn() throws {
+        try pm.migrate(name: "foundry")
+        try makeRealThirdPartyDir("foundry")
+        try pm.createProfile(name: "main")
+        try pm.switchTo(name: "main")
+        try forgetThirdPartyOwner()
+        try makeRealThirdPartyDir("old")
+
+        #expect(throws: ProfileError.unclaimedThirdParty) { try pm.switchTo(name: "foundry") }
+        #expect(pm.activeProfile() == "main") // nothing moved
+        #expect(thirdPartyMarker() == "old")
+    }
+
+    @Test func testRemoveThirdPartySetupPutsTheProfileBackOnSignIn() throws {
+        try pm.migrate(name: "main")
+        try pm.createProfile(name: "foundry")
+        try pm.switchTo(name: "foundry")
+        try makeRealThirdPartyDir()
+        try pm.switchTo(name: "main")
+        try pm.switchTo(name: "foundry")
+        #expect(isSymlink(pm.thirdPartyDir))
+
+        let aside = try #require(try pm.removeThirdPartySetup(of: "foundry"))
+        #expect(!exists(pm.thirdPartyDir))
+        #expect(!pm.hasThirdPartySetup(profile: "foundry"))
+        #expect(exists(aside.appendingPathComponent("configLibrary/_meta.json")))
+
+        try makeRealThirdPartyDir("again") // set up again in foundry: still foundry's
+        try pm.switchTo(name: "main")
+        #expect(!exists(pm.thirdPartyDir))
+        try pm.switchTo(name: "foundry")
+        #expect(thirdPartyMarker() == "again")
+    }
+
+    @Test func testRenameKeepsANewSetupWithTheRenamedProfile() throws {
+        try pm.migrate(name: "main")
+        try pm.createProfile(name: "foundry")
+        try pm.switchTo(name: "foundry")
+        try pm.renameProfile("foundry", to: "azure")
+        try makeRealThirdPartyDir()
+
+        try pm.switchTo(name: "main")
+        #expect(pm.hasThirdPartySetup(profile: "azure"))
+        #expect(!pm.hasUnclaimedThirdParty)
     }
 
     @Test func testEachProfileKeepsItsOwnThirdPartySetup() throws {
