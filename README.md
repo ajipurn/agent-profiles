@@ -303,6 +303,18 @@ open.
 </details>
 
 <details>
+<summary><b>Deleting a session says it couldn't finish deleting a session that used remote control.</b></summary>
+
+With shared session history on, a Foundry (or Bedrock, Vertex or gateway)
+profile also lists the sessions of your claude.ai profiles. Claude has no
+claude.ai sign-in while it runs on a third-party provider, so when you delete
+a session that had Remote Control on, it removes the session on this Mac but
+not its copy at claude.ai/code. Delete that copy at claude.ai/code. To avoid
+the message, delete such a session while the claude.ai profile that started
+it is active.
+</details>
+
+<details>
 <summary><b>Is it affiliated with Anthropic, OpenAI or Google?</b></summary>
 
 No. Agent Profiles is developed independently and isn't affiliated with or
