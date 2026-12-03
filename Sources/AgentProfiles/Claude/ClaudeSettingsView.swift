@@ -87,6 +87,7 @@ struct ClaudeSettingsView: View {
                         .truncationMode(.middle)
                     if desktop { tag("Desktop") }
                     if cli { tag("CLI") }
+                    if state.thirdPartyProfiles.contains(name) { tag("Third-party") }
                 }
                 Text(usageLine(name))
                     .font(.caption)
@@ -103,6 +104,10 @@ struct ClaudeSettingsView: View {
                     Button("Use for Claude Code (CLI)") { state.switchCLI(name) }
                 }
                 Button("Rename…") { state.renameProfile(name) }
+                if state.thirdPartyProfiles.contains(name) {
+                    Button("Remove Third-Party Setup…") { state.removeThirdPartySetup(name) }
+                        .help("Start this profile with its claude.ai sign-in again")
+                }
                 Divider()
                 Button("Move Up") { move(index, by: -1) }
                     .disabled(index == 0)
