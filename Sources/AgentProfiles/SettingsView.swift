@@ -50,14 +50,14 @@ enum SettingsPane: Hashable, Identifiable, RawRepresentable {
 
     var id: String { rawValue }
 
-    /// Panes that are not about one provider: their title, symbol and tint.
-    fileprivate var plain: (title: String, symbol: String)? {
+    /// Panes that are not about one provider: their title, icon and tint.
+    fileprivate var plain: (title: String, icon: PhosphorIcon.Name, tint: Color)? {
         switch self {
-        case .general: ("General", "gearshape")
-        case .menuBar: ("Menu Bar", "menubar.rectangle")
-        case .notifications: ("Notifications", "bell.badge")
-        case .history: ("History", "chart.xyaxis.line")
-        case .about: ("About", "info.circle")
+        case .general: ("General", .gearSix, .gray)
+        case .menuBar: ("Menu Bar", .browser, Color(white: 0.22))
+        case .notifications: ("Notifications", .bell, .red)
+        case .history: ("History", .chartLineUp, .indigo)
+        case .about: ("About", .info, .gray)
         case .claude, .codex, .provider: nil
         }
     }
@@ -175,28 +175,31 @@ struct SettingsView: View {
                 }
             }
         } icon: {
-            icon(item)
-                .opacity(state == .off ? 0.45 : 1)
+            icon(item, off: state == .off)
         }
         .tag(item)
     }
 
-    /// Plain glyphs, as the system's own sidebars draw them: SF Symbols in
-    /// the accent color, providers' marks in their brand color; white on
-    /// the selected row.
+    /// As System Settings draws its sidebar: a white glyph (Phosphor, bold) on
+    /// a tile of the pane's color, every tile the same size. Providers get their mark on
+    /// their brand color; one that is off goes gray and faint.
     @ViewBuilder
-    private func icon(_ item: SettingsPane) -> some View {
-        let selected = pane == item
+    private func icon(_ item: SettingsPane, off: Bool) -> some View {
         if let plain = item.plain {
-            Image(systemName: plain.symbol)
-                .font(.system(size: 14, weight: .regular))
-                .foregroundStyle(selected ? Color.white : Color.accentColor)
-                .frame(width: 20, height: 20)
+            SidebarTile(plain.tint) {
+                PhosphorIcon(plain.icon, size: 14)
+            }
         } else if let style = style(item) {
-            ProviderLogo(style, size: 15)
-                .foregroundStyle(selected ? Color.white : style.accent)
-                .frame(width: 20, height: 20)
+            SidebarTile(off ? .gray : Self.tileTint(style)) {
+                ProviderLogo(style, size: 13)
+            }
+            .opacity(off ? 0.6 : 1)
         }
+    }
+
+    /// Grok's brand gray would read as turned off, so its tile is near-black.
+    private static func tileTint(_ style: ProviderStyle) -> Color {
+        style.id == "grok" ? Color(white: 0.16) : style.accent
     }
 
     private func style(_ item: SettingsPane) -> ProviderStyle? {
@@ -250,6 +253,37 @@ struct SettingsView: View {
         case .codex:
             codex.hotkeyAccountIDs.map { HistoryAccount(id: $0, name: codex.accountName($0) ?? "Codex account") }
         }
+    }
+}
+
+/// A sidebar icon: a white glyph on a rounded tile with a soft vertical
+/// gradient, a light top edge and a hairline shadow.
+private struct SidebarTile<Glyph: View>: View {
+    let tint: Color
+    let glyph: Glyph
+
+    init(_ tint: Color, @ViewBuilder glyph: () -> Glyph) {
+        self.tint = tint
+        self.glyph = glyph()
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+        glyph
+            .foregroundStyle(.white)
+            .shadow(color: .black.opacity(0.18), radius: 0.5, y: 0.5)
+            .frame(width: 22, height: 22)
+            .background {
+                shape.fill(tint.gradient)
+                shape.fill(LinearGradient(colors: [.white.opacity(0.16), .clear, .black.opacity(0.06)],
+                                          startPoint: .top, endPoint: .bottom))
+            }
+            .overlay {
+                shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.3), .white.opacity(0.04)],
+                                                  startPoint: .top, endPoint: .bottom), lineWidth: 0.5)
+            }
+            .compositingGroup()
+            .shadow(color: .black.opacity(0.14), radius: 0.6, y: 0.5)
     }
 }
 

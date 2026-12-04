@@ -15,7 +15,7 @@ public struct ProviderLogo: View {
     public var body: some View {
         Group {
             if let path = style.logoPath {
-                LogoShape(path: path)
+                SVGShape(path: path, viewBox: 24)
                     .fill(style: FillStyle(eoFill: true))
             } else {
                 Image(systemName: style.symbol)
@@ -29,11 +29,13 @@ public struct ProviderLogo: View {
     }
 }
 
-private struct LogoShape: Shape {
+/// Path data on a square `viewBox`-sized grid, scaled to fit.
+struct SVGShape: Shape {
     let path: Path
+    let viewBox: CGFloat
 
     func path(in rect: CGRect) -> Path {
-        let scale = min(rect.width, rect.height) / 24
+        let scale = min(rect.width, rect.height) / viewBox
         return path.applying(CGAffineTransform(scaleX: scale, y: scale)
             .concatenating(CGAffineTransform(translationX: rect.minX, y: rect.minY)))
     }
