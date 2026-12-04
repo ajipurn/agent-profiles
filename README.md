@@ -351,9 +351,9 @@ Antigravity and makes no usage requests, so it is safe next to the real app.
 It shares the real app's preferences, though: picking a tab there changes
 "Show usage for".
 
-When the default SDK is macOS 27 and Xcode isn't installed, the scripts build
-against the macOS 26 SDK; [`scripts/swift-env.sh`](scripts/swift-env.sh)
-explains why.
+Releases are built with Xcode 27 and the macOS 27 SDK. When the default SDK is
+macOS 27 and Xcode isn't installed, the scripts build against the macOS 26 SDK;
+[`scripts/swift-env.sh`](scripts/swift-env.sh) explains why.
 
 ## Contributing
 

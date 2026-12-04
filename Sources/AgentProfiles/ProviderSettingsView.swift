@@ -21,17 +21,41 @@ struct ProviderSettingsView: View {
         Binding(get: { providers.isEnabled(provider.id) }, set: { providers.setEnabled(provider.id, $0) })
     }
 
+    private var limits: [UsageLimit] {
+        state?.snapshot.map(ExtraProvidersModel.limits) ?? []
+    }
+
     var body: some View {
         Form {
-            Section {
-                ProviderSettingsHeader(style, subtitle: subtitle) {
-                    Toggle("Show \(provider.name)", isOn: enabled)
-                        .labelsHidden()
-                        .toggleStyle(.switch)
+            Section {} header: {
+                ProviderHero(style, subtitle: subtitle, limits: isEnabled ? limits : [], note: heroNote,
+                             footnote: isEnabled ? UsageFormat.updatedText(state?.snapshot?.fetchedAt) : nil,
+                             refresh: isEnabled ? { providers.refresh(provider.id) } : nil) {
+                    if isEnabled {
+                        Toggle("Show \(provider.name)", isOn: enabled)
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .help("Turn \(provider.name) off")
+                    } else {
+                        Button("Turn On") { providers.setEnabled(provider.id, true) }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.large)
+                    }
                 }
+                .padding(.bottom, 6)
+                // Line up with the boxes below; a header is inset.
+                .padding(.horizontal, -10)
             }
             if isEnabled {
-                UsageSection(provider: provider, state: state) { providers.refresh(provider.id) }
+                if let error = state?.error {
+                    Section {
+                        Label(error, systemImage: state?.isUnauthorized == true
+                              ? "person.crop.circle.badge.exclamationmark" : "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                MoreUsageSection(limits: Array(limits.dropFirst(3)), details: state?.snapshot?.details ?? [])
                 if isAntigravity {
                     AntigravityAccountsSection(model: antigravity, tint: style.accent)
                 }
@@ -65,36 +89,35 @@ struct ProviderSettingsView: View {
         .formStyle(.grouped)
     }
 
+    /// What the hero says when it has no rings to show.
+    private var heroNote: String? {
+        guard isEnabled else { return "Off. Turn it on to see its limits here, in the panel and in the menu bar." }
+        if let snapshot = state?.snapshot {
+            return ExtraProvidersModel.limits(snapshot).isEmpty && snapshot.details.isEmpty ? "No usage limits reported." : nil
+        }
+        return state?.error == nil ? "Loading usage…" : "No usage to show yet."
+    }
+
     private var subtitle: String {
         guard isSignedIn else { return "Not signed in on this Mac" }
-        guard isEnabled else { return "Off · signed in on this Mac" }
+        guard isEnabled else { return "Signed in on this Mac" }
         if let snapshot = state?.snapshot {
             let parts = [snapshot.account.map { UsageFormat.personal($0, hide: hidePersonal) }, snapshot.plan]
                 .compactMap { $0 }
             return parts.isEmpty ? "Signed in" : parts.joined(separator: " · ")
         }
-        return state?.error == nil ? "Loading usage…" : "Signed in"
+        return "Signed in"
     }
 
+    @ViewBuilder
     private var offSection: some View {
-        Section {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Turn on \(provider.name) to see its limits in the panel and the menu bar, and to be notified before it runs out.")
+        if !isSignedIn {
+            Section {
+                Label("Sign in with \(provider.name)'s own app or CLI on this Mac first.",
+                      systemImage: "person.crop.circle.badge.exclamationmark")
+                    .foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
-                if !isSignedIn {
-                    Label("Sign in with \(provider.name)'s own app or CLI on this Mac first.",
-                          systemImage: "person.crop.circle.badge.exclamationmark")
-                        .foregroundStyle(.orange)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                HStack {
-                    Spacer()
-                    Button("Turn On \(provider.name)") { providers.setEnabled(provider.id, true) }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.large)
-                }
             }
-            .padding(.vertical, 4)
         }
     }
 
@@ -104,53 +127,25 @@ struct ProviderSettingsView: View {
     }
 }
 
-/// What a turned-on provider last reported: each limit with its bar and
-/// reset, then any detail lines.
-private struct UsageSection: View {
-    let provider: any UsageProvider
-    let state: ExtraProvidersModel.State?
-    let refresh: () -> Void
+/// Limits beyond the three the hero shows, with their bars and resets, then
+/// any detail lines (credits, spend).
+private struct MoreUsageSection: View {
+    let limits: [UsageLimit]
+    let details: [ProviderDetail]
     @AppStorage(UsageDisplay.showsUsedKey) private var showsUsed = false
     @AppStorage(UsageDisplay.resetClockKey) private var resetAsClock = false
 
     var body: some View {
-        Section {
-            if let error = state?.error {
-                Label(error, systemImage: state?.isUnauthorized == true
-                      ? "person.crop.circle.badge.exclamationmark" : "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if let snapshot = state?.snapshot {
-                let limits = ExtraProvidersModel.limits(snapshot)
-                if limits.isEmpty, snapshot.details.isEmpty {
-                    Text("No usage limits reported.")
-                        .foregroundStyle(.secondary)
-                }
+        if !limits.isEmpty || !details.isEmpty {
+            Section {
                 ForEach(limits) { limit in
                     row(limit)
                 }
-                ForEach(Array(snapshot.details.enumerated()), id: \.offset) { _, detail in
+                ForEach(Array(details.enumerated()), id: \.offset) { _, detail in
                     LabeledContent(detail.title, value: detail.value)
                 }
-            } else if state?.error == nil {
-                HStack(spacing: 8) {
-                    ProgressView().controlSize(.small)
-                    Text("Loading usage…").foregroundStyle(.secondary)
-                }
-            }
-        } header: {
-            Text("Usage")
-        } footer: {
-            HStack {
-                Text(UsageFormat.updatedText(state?.snapshot?.fetchedAt))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                if state?.isLoading == true {
-                    ProgressView().controlSize(.small)
-                }
-                Button("Refresh", action: refresh)
-                    .disabled(state?.isLoading == true)
+            } header: {
+                Text(limits.isEmpty ? "Details" : "More Limits")
             }
         }
     }
@@ -164,7 +159,7 @@ private struct UsageSection: View {
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
             }
-            UsageBar(remaining: limit.remaining, tint: ProviderStyle.usageTint)
+            UsageBar(remaining: limit.remaining, tint: UsageTint.color(limit.pace().verdict))
             if let reset = UsageFormat.resetText(limit.resetsAt, clock: resetAsClock) {
                 Text(reset)
                     .font(.caption)

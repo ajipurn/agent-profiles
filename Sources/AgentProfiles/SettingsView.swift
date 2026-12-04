@@ -51,13 +51,13 @@ enum SettingsPane: Hashable, Identifiable, RawRepresentable {
     var id: String { rawValue }
 
     /// Panes that are not about one provider: their title, symbol and tint.
-    fileprivate var plain: (title: String, symbol: String, tint: Color)? {
+    fileprivate var plain: (title: String, symbol: String)? {
         switch self {
-        case .general: ("General", "gearshape.fill", .gray)
-        case .menuBar: ("Menu Bar", "menubar.rectangle", .blue)
-        case .notifications: ("Notifications", "bell.badge.fill", .red)
-        case .history: ("History", "chart.xyaxis.line", .indigo)
-        case .about: ("About", "info.circle.fill", .gray)
+        case .general: ("General", "gearshape")
+        case .menuBar: ("Menu Bar", "menubar.rectangle")
+        case .notifications: ("Notifications", "bell.badge")
+        case .history: ("History", "chart.xyaxis.line")
+        case .about: ("About", "info.circle")
         case .claude, .codex, .provider: nil
         }
     }
@@ -74,6 +74,7 @@ struct SettingsView: View {
     let updates: UpdateController
     let history: UsageHistory
     @AppStorage(SettingsPane.storageKey) private var pane: SettingsPane = .general
+    @AppStorage(UsageDisplay.showsUsedKey) private var showsUsed = false
 
     var body: some View {
         NavigationSplitView {
@@ -130,6 +131,10 @@ struct SettingsView: View {
         case off
         /// Something to look at; the reason is the tooltip.
         case attention(String)
+        /// A provider's limit closest to running out, as a small ring.
+        case meter(UsageLimit)
+        /// Billed per use: nothing to run out of.
+        case noLimit
     }
 
     private func sidebarRow(_ item: SettingsPane) -> some View {
@@ -152,6 +157,21 @@ struct SettingsView: View {
                         .foregroundStyle(.orange)
                         .help(reason)
                         .accessibilityLabel(reason)
+                case .meter(let limit):
+                    HStack(spacing: 5) {
+                        Text(UsageFormat.compact(limit.remaining, showsUsed: showsUsed))
+                            .font(.caption)
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                        UsageRing(limit, lineWidth: 2.5, showsLabel: false, tint: pane == item ? .white : nil)
+                            .frame(width: 14, height: 14)
+                    }
+                    .help("\(limit.fullTitle): \(UsageFormat.share(limit, showsUsed: showsUsed))")
+                case .noLimit:
+                    Text(UsageFormat.noLimitSymbol)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .help(UsageFormat.noLimit)
                 }
             }
         } icon: {
@@ -161,16 +181,21 @@ struct SettingsView: View {
         .tag(item)
     }
 
+    /// Plain glyphs, as the system's own sidebars draw them: SF Symbols in
+    /// the accent color, providers' marks in their brand color; white on
+    /// the selected row.
     @ViewBuilder
     private func icon(_ item: SettingsPane) -> some View {
+        let selected = pane == item
         if let plain = item.plain {
             Image(systemName: plain.symbol)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.white)
+                .font(.system(size: 14, weight: .regular))
+                .foregroundStyle(selected ? Color.white : Color.accentColor)
                 .frame(width: 20, height: 20)
-                .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(plain.tint.gradient))
         } else if let style = style(item) {
-            ProviderBadge(style, size: 20)
+            ProviderLogo(style, size: 15)
+                .foregroundStyle(selected ? Color.white : style.accent)
+                .frame(width: 20, height: 20)
         }
     }
 
@@ -191,17 +216,27 @@ struct SettingsView: View {
         switch item {
         case .claude:
             if claude.brokenLink { return .attention("The Claude folder link is broken") }
+            let card = claude.cardModel
+            if card.noLimit { return .noLimit }
+            return Self.meter(card.isStale ? [] : card.limits)
         case .codex:
             if codex.liveUsage.error == AppModel.signInAgainMessage { return .attention("Codex needs you to sign in again") }
+            let card = codex.cardModel
+            return Self.meter(card.isStale ? [] : card.limits)
         case .provider(let id):
             guard providers.isEnabled(id) else { return .off }
             let state = providers.states[id]
             if state?.isUnauthorized == true { return .attention("Sign in again in its own app or CLI") }
             if let error = state?.error, state?.snapshot == nil { return .attention(error) }
+            return Self.meter(state?.snapshot.map(ExtraProvidersModel.limits) ?? [])
         default:
-            break
+            return .normal
         }
-        return .normal
+    }
+
+    /// The limit with least left, if any has a number.
+    private static func meter(_ limits: [UsageLimit]) -> RowState {
+        limits.filter { $0.remaining != nil }.min { $0.remaining! < $1.remaining! }.map(RowState.meter) ?? .normal
     }
 
     // MARK: History
@@ -327,7 +362,6 @@ struct AboutView: View {
                 .foregroundStyle(.secondary)
             Text("Switch Claude, Codex and Antigravity accounts and keep an eye on every AI tool's usage limits.")
                 .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: 380)
                 .padding(.top, 4)
             HStack(spacing: 6) {
