@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/icon.png" width="112" alt="Agent Profiles icon: two usage meters, orange over blue">
+<img src="docs/icon.png" width="112" alt="Agent Profiles icon: a head over a half-ring usage meter, two-thirds filled in orange">
 
 # Agent Profiles
 
