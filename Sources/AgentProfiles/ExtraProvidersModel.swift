@@ -3,7 +3,7 @@ import AgentUI
 import ProvidersCore
 
 /// Providers beyond Claude and Codex (Gemini, Copilot, …). Each is off until
-/// turned on in Settings → More Providers; turned on, it is read every five
+/// turned on in its own Settings pane; turned on, it is read every five
 /// minutes and whenever the panel opens (at most every two). Read-only:
 /// nothing is written to the providers' own files. Antigravity's accounts
 /// switch through `AntigravityAccountsModel`.
@@ -71,6 +71,12 @@ final class ExtraProvidersModel: ObservableObject {
             if !force, let last = lastFetch[provider.id], Date().timeIntervalSince(last) < 120 { continue }
             fetch(provider.id)
         }
+    }
+
+    /// One turned-on provider, now (Settings' Refresh).
+    func refresh(_ id: String) {
+        guard isEnabled(id) else { return }
+        fetch(id)
     }
 
     private func fetch(_ id: String) {

@@ -10,6 +10,9 @@ struct ClaudeSettingsView: View {
 
     var body: some View {
         Form {
+            Section {
+                ProviderSettingsHeader(.claude, subtitle: headerSubtitle)
+            }
             if !state.claudeAppFound {
                 Section {
                     Label("Claude.app not found in /Applications or ~/Applications.",
@@ -38,6 +41,16 @@ struct ClaudeSettingsView: View {
         .formStyle(.grouped)
         .disabled(state.isSwitching)
         .onAppear { state.refresh() }
+    }
+
+    /// "3 profiles · Desktop: Work · Claude Code: Personal".
+    private var headerSubtitle: String {
+        guard state.mode == .ready else { return "Not set up yet" }
+        let count = state.allProfiles.count
+        var parts = [count == 1 ? "1 profile" : "\(count) profiles"]
+        if let active = state.activeProfile { parts.append("Desktop: \(active)") }
+        if state.cliSetUp { parts.append("Claude Code: \(state.activeCLIProfile ?? "Default")") }
+        return parts.joined(separator: " · ")
     }
 
     private var setup: some View {

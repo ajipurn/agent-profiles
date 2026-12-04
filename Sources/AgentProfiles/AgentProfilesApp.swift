@@ -22,10 +22,11 @@ struct AgentProfilesApp: App {
 
 // MARK: - App delegate
 
-/// Owns the status item and its menu (CodexBar-style) for both providers:
-/// Claude (Desktop and CLI profiles, from Claude Profiles) and Codex (from
-/// Codex Profiles). The icon follows the provider picked in Settings, or the
-/// frontmost Claude, Codex or More Providers app when that is turned on.
+/// Owns the status item and its menu (CodexBar-style) for every provider:
+/// Claude (Desktop and CLI profiles, from Claude Profiles), Codex (from
+/// Codex Profiles) and the others turned on in Settings. The icon follows the
+/// provider picked in Settings or the panel, the frontmost provider app, or
+/// the one with least left, as Settings → Menu Bar says.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// `--demo`: sample accounts in throwaway directories. Nothing touches the
@@ -53,31 +54,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// by notification once it finishes.
     private var pendingCodexSwitch: String?
     private let alerts = AlertCenter()
-    /// Provider ID of the last Claude, Codex or turned-on More Providers app
+    /// Provider ID of the last Claude, Codex or turned-on provider's app
     /// (Antigravity) brought to the front; other apps leave it alone so the
     /// icon doesn't flip back and forth.
     private var activeApp: String?
     /// Picking a provider (menu tab or Settings) overrides the detected app
-    /// until the next Claude/Codex activation.
-    private var lastPickedProvider: MenuBarProvider?
+    /// until the next provider app activation.
+    private var lastPickedProvider: String?
 
-    /// Claude or Codex, whichever the icon shows when no More Providers app is in front.
-    private var displayedProvider: MenuBarProvider {
-        (Preferences.followActiveApp ? activeApp.flatMap(MenuBarProvider.init(rawValue:)) : nil)
-            ?? (Preferences.followTightest ? tightestProvider : nil)
-            ?? Preferences.menuBarProvider ?? .claude
-    }
-
-    /// What the status item and the panel's opening tab show (a provider ID).
+    /// What the status item and the panel's opening tab show (a provider ID):
+    /// the app in front, else the one with least left, else the one picked.
     private var displayedID: String {
-        if Preferences.followActiveApp, let extra = displayedExtra { return extra.id }
-        return displayedProvider.rawValue
+        if Preferences.followActiveApp, let activeApp, canDisplay(activeApp) { return activeApp }
+        if Preferences.followTightest, let tightest = tightestID { return tightest }
+        if let picked = Preferences.menuBarProviderID, canDisplay(picked) { return picked }
+        return MenuBarProvider.claude.rawValue
     }
 
-    /// The turned-on More Providers app in front, when the icon follows it.
+    /// Claude and Codex always; any other provider while it is turned on.
+    private func canDisplay(_ id: String) -> Bool {
+        MenuBarProvider(rawValue: id) != nil || extras.isEnabled(id)
+    }
+
+    /// The turned-on provider beyond Claude and Codex the icon shows, if any.
     private var displayedExtra: (any UsageProvider)? {
-        guard Preferences.followActiveApp, let activeApp, MenuBarProvider(rawValue: activeApp) == nil else { return nil }
-        return extras.active.first { $0.id == activeApp }
+        let id = displayedID
+        return extras.active.first { $0.id == id }
     }
 
     /// The provider whose desktop app has this bundle ID.
@@ -85,17 +87,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         MenuBarProvider(frontmostBundleID: bundleID)?.rawValue ?? extras.activeProvider(forBundleID: bundleID)?.id
     }
 
-    /// Of Claude and Codex, the one with less left in either window.
-    private var tightestProvider: MenuBarProvider? {
-        func usable(_ card: UsageCardModel) -> Double? {
-            [card.sessionRemaining, card.weeklyRemaining].compactMap { $0 }.min()
+    /// Of Claude, Codex and the turned-on providers, the one with least left
+    /// in either of its two main windows. Claude wins a tie, then Codex.
+    private var tightestID: String? {
+        func lowest(_ values: Double?...) -> Double? { values.compactMap { $0 }.min() }
+        var candidates: [(id: String, left: Double?)] = [
+            (MenuBarProvider.claude.rawValue, lowest(state.cardModel.sessionRemaining, state.cardModel.weeklyRemaining)),
+            (MenuBarProvider.codex.rawValue, lowest(codex.cardModel.sessionRemaining, codex.cardModel.weeklyRemaining)),
+        ]
+        for provider in extras.active {
+            let (first, second) = extras.primaryRemaining(provider.id)
+            candidates.append((provider.id, lowest(first, second)))
         }
-        switch (usable(state.cardModel), usable(codex.cardModel)) {
-        case let (claude?, codex?): return codex < claude ? .codex : .claude
-        case (_?, nil): return .claude
-        case (nil, _?): return .codex
-        default: return nil
-        }
+        return candidates.compactMap { candidate in candidate.left.map { (candidate.id, $0) } }
+            .min { $0.1 < $1.1 }?.0
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -127,9 +132,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self?.canRelaunchForUpdate ?? false
         }
         codex.updater = updates
-        if Preferences.menuBarProvider == nil {
+        if Preferences.menuBarProviderID == nil {
             // First run: follow whichever provider is actually in use.
-            Preferences.menuBarProvider = state.mode == .ready || codex.live?.file == nil ? .claude : .codex
+            Preferences.menuBarProviderID = (state.mode == .ready || codex.live?.file == nil
+                ? MenuBarProvider.claude : .codex).rawValue
         }
 
         state.openWindowHandler = { [weak self] in self?.showSettings(.claude) }
@@ -167,11 +173,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel = StatusPanelController(
             claude: state, codex: codex, cost: cost, extras: extras, antigravity: antigravity, status: status,
             defaultTab: { [weak self] in self?.displayedID ?? MenuBarProvider.claude.rawValue },
-            pickTab: { [weak self] provider in
+            pickTab: { [weak self] id in
                 // Also overrides the detected app, even if the preference
                 // already matched.
                 self?.activeApp = nil
-                Preferences.menuBarProvider = provider
+                Preferences.menuBarProviderID = id
                 self?.updateStatusItem()
             },
             openSettings: { [weak self] pane in self?.showSettings(pane) },
@@ -182,7 +188,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         statusItem.button?.action = #selector(togglePanel)
         statusItem.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         statusItem.button?.imagePosition = .imageLeading
-        lastPickedProvider = Preferences.menuBarProvider
+        lastPickedProvider = Preferences.menuBarProviderID
         activeApp = providerID(forBundleID: NSWorkspace.shared.frontmostApplication?.bundleIdentifier)
         updateStatusItem()
 
@@ -201,8 +207,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             Task { @MainActor in
                 guard let self else { return }
                 HotKeys.setPanelShortcut(Preferences.panelHotKey)
-                if Preferences.menuBarProvider != self.lastPickedProvider {
-                    self.lastPickedProvider = Preferences.menuBarProvider
+                if Preferences.menuBarProviderID != self.lastPickedProvider {
+                    self.lastPickedProvider = Preferences.menuBarProviderID
                     self.activeApp = nil
                 }
                 self.updateStatusItem()
@@ -462,7 +468,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             card = extras.cardModel(extra)
             (session, weekly) = extras.primaryRemaining(extra.id)
         } else {
-            card = displayedProvider == .claude ? state.cardModel : codex.cardModel
+            card = displayedID == MenuBarProvider.codex.rawValue ? codex.cardModel : state.cardModel
             (session, weekly) = (card.sessionRemaining, card.weeklyRemaining)
         }
         if card.noLimit {
