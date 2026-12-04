@@ -2,9 +2,10 @@
 // Draws the Agent Profiles app icon and writes Resources/AppIcon.icns plus a
 // preview at docs/icon.png. Usage: swift scripts/make-icon.swift [repo root]
 //
-// The mark is the menu bar icon, enlarged: two meters, a thick session bar
-// over a thinner weekly bar, each partly filled. Claude's orange fills the
-// top one and Codex's blue the bottom one.
+// The mark is a profile picture whose shoulders are a meter: a head over a
+// half-ring gauge, two-thirds filled with Claude's orange. It reads as an
+// account and as what that account has left. The menu bar icon
+// (UsageIcon.swift) is drawn separately and keeps its two live meters.
 import AppKit
 
 let root = URL(fileURLWithPath: CommandLine.arguments.count > 1
@@ -16,8 +17,8 @@ let body = CGRect(x: 100, y: 100, width: 824, height: 824)
 
 let orange = NSColor(srgbRed: 0.95, green: 0.55, blue: 0.38, alpha: 1)
 let orangeDeep = NSColor(srgbRed: 0.80, green: 0.35, blue: 0.23, alpha: 1)
-let blue = NSColor(srgbRed: 0.45, green: 0.58, blue: 1.0, alpha: 1)
-let blueDeep = NSColor(srgbRed: 0.18, green: 0.25, blue: 0.97, alpha: 1)
+let cream = NSColor(srgbRed: 0.95, green: 0.92, blue: 0.86, alpha: 1)
+let creamDeep = NSColor(srgbRed: 0.82, green: 0.78, blue: 0.71, alpha: 1)
 let ink = NSColor(srgbRed: 0.14, green: 0.15, blue: 0.20, alpha: 1)
 let inkDeep = NSColor(srgbRed: 0.05, green: 0.06, blue: 0.09, alpha: 1)
 
@@ -56,11 +57,9 @@ func drawBackground() {
     NSGraphicsContext.saveGraphicsState()
     shape.addClip()
     NSGradient(starting: ink, ending: inkDeep)!.draw(in: body, angle: -90)
-    // Faint provider-colored light behind each meter.
+    // Faint orange light behind the gauge.
     NSGradient(colors: [orange.withAlphaComponent(0.20), orange.withAlphaComponent(0)])!
-        .draw(fromCenter: NSPoint(x: 400, y: 640), radius: 0, toCenter: NSPoint(x: 400, y: 640), radius: 440, options: [])
-    NSGradient(colors: [blue.withAlphaComponent(0.18), blue.withAlphaComponent(0)])!
-        .draw(fromCenter: NSPoint(x: 340, y: 330), radius: 0, toCenter: NSPoint(x: 340, y: 330), radius: 400, options: [])
+        .draw(fromCenter: NSPoint(x: 420, y: 380), radius: 0, toCenter: NSPoint(x: 420, y: 380), radius: 480, options: [])
     // Top sheen.
     NSGradient(colors: [NSColor.white.withAlphaComponent(0.09), NSColor.white.withAlphaComponent(0)])!
         .draw(in: CGRect(x: body.minX, y: body.midY, width: body.width, height: body.height / 2), angle: -90)
@@ -72,63 +71,73 @@ func drawBackground() {
     edge.stroke()
 }
 
-/// Layout of the menu bar icon (UsageIcon.swift, 18 pt canvas): a 15 x 6
-/// session meter 3 pt above a 15 x 4 weekly meter. Scaled up here, a little
-/// slimmer, since at this size the menu bar's proportions read as switches.
-let unit: CGFloat = 38
-let meterWidth = 16.4 * unit
-let sessionHeight = 5.2 * unit, weeklyHeight = 3.5 * unit, meterGap = 2.6 * unit
-let meterX = (canvas - meterWidth) / 2
-let weeklyY = (canvas - (sessionHeight + meterGap + weeklyHeight)) / 2
-let sessionY = weeklyY + weeklyHeight + meterGap
+/// Placement on the 1024 canvas, from the approved sketch: the head sits
+/// above a half-ring whose round ends rest where shoulders would.
+let headCenter = NSPoint(x: 512, y: 684)
+let headRadius: CGFloat = 86
+let gaugeCenter = NSPoint(x: 512, y: 297)
+let gaugeRadius: CGFloat = 206
+let gaugeWidth: CGFloat = 103
+let gaugeShare: CGFloat = 0.65
 
-/// A capsule track with a recessed look and a glowing fill of `share`.
-func drawMeter(_ rect: CGRect, share: CGFloat, color: NSColor, deep: NSColor) {
-    let radius = rect.height / 2
-    let track = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
-    // Recessed track: darker than the body, lit along its lower lip.
-    NSGradient(colors: [inkDeep.withAlphaComponent(0.95), ink.withAlphaComponent(0.85)])!.draw(in: track, angle: -90)
-    NSGraphicsContext.saveGraphicsState()
-    track.addClip()
-    withShadow(NSColor.black.withAlphaComponent(0.55), blur: 18, offset: NSSize(width: 0, height: -6)) {
-        let rim = NSBezierPath(roundedRect: rect.insetBy(dx: -20, dy: -20), xRadius: radius + 20, yRadius: radius + 20)
-        rim.append(track.reversed)
-        NSColor.black.setFill()
-        rim.fill()
-    }
-    NSGraphicsContext.restoreGraphicsState()
-    track.lineWidth = 3
-    NSColor.white.withAlphaComponent(0.10).setStroke()
-    track.stroke()
+/// The upper half-ring from its left end, `share` of the way round, as a
+/// filled outline so it can be clipped to and lit like the rest.
+func band(share: CGFloat, width: CGFloat) -> CGPath {
+    let arc = CGMutablePath()
+    arc.addArc(center: gaugeCenter, radius: gaugeRadius,
+               startAngle: .pi, endAngle: .pi * (1 - share), clockwise: true)
+    return arc.copy(strokingWithWidth: width, lineCap: .round, lineJoin: .round, miterLimit: 10)
+}
 
-    // The fill: an inset capsule, so it reads as liquid in a tube.
-    let inset = rect.height * 0.1
-    let inner = rect.insetBy(dx: inset, dy: inset)
-    let fillRect = CGRect(x: inner.minX, y: inner.minY,
-                          width: max(inner.height, inner.width * share), height: inner.height)
-    let fillRadius = fillRect.height / 2
-    let fill = NSBezierPath(roundedRect: fillRect, xRadius: fillRadius, yRadius: fillRadius)
-    withShadow(color.withAlphaComponent(0.65), blur: 56) {
-        color.setFill()
-        fill.fill()
+func fill(_ path: CGPath, _ color: NSColor) {
+    let ctx = NSGraphicsContext.current!.cgContext
+    ctx.addPath(path)
+    ctx.setFillColor(color.cgColor)
+    ctx.fillPath()
+}
+
+func clipped(to path: CGPath, _ draw: () -> Void) {
+    let ctx = NSGraphicsContext.current!.cgContext
+    ctx.saveGState()
+    ctx.addPath(path)
+    ctx.clip()
+    draw()
+    ctx.restoreGState()
+}
+
+func drawGauge() {
+    let bounds = CGRect(x: gaugeCenter.x - gaugeRadius - gaugeWidth, y: gaugeCenter.y - gaugeWidth,
+                        width: 2 * (gaugeRadius + gaugeWidth), height: gaugeRadius + 2 * gaugeWidth)
+    // Recessed track, darker than the body, with a faint lit rim.
+    fill(band(share: 1, width: gaugeWidth + 6), NSColor.white.withAlphaComponent(0.09))
+    fill(band(share: 1, width: gaugeWidth), inkDeep.withAlphaComponent(0.95))
+
+    // The fill: a slimmer band inside the track, so it reads as liquid in a tube.
+    let level = band(share: gaugeShare, width: gaugeWidth * 0.8)
+    withShadow(orange.withAlphaComponent(0.6), blur: 56) { fill(level, orange) }
+    clipped(to: level) {
+        NSGradient(starting: orangeDeep, ending: orange)!.draw(in: bounds, angle: 0)
+        NSGradient(colorsAndLocations: (NSColor.white.withAlphaComponent(0.30), 0),
+                   (NSColor.white.withAlphaComponent(0.06), 0.5),
+                   (NSColor.white.withAlphaComponent(0), 1))!
+            .draw(in: bounds, angle: -90)
     }
-    NSGradient(starting: deep, ending: color)!.draw(in: fill, angle: 0)
-    // Glass: light fading down from the top edge.
-    NSGraphicsContext.saveGraphicsState()
-    fill.addClip()
-    NSGradient(colorsAndLocations: (NSColor.white.withAlphaComponent(0.34), 0),
-               (NSColor.white.withAlphaComponent(0.08), 0.45),
-               (NSColor.white.withAlphaComponent(0), 1))!
-        .draw(in: fillRect, angle: -90)
-    NSGraphicsContext.restoreGraphicsState()
+}
+
+func drawHead() {
+    let disc = NSBezierPath(ovalIn: CGRect(x: headCenter.x - headRadius, y: headCenter.y - headRadius,
+                                           width: 2 * headRadius, height: 2 * headRadius))
+    withShadow(NSColor.black.withAlphaComponent(0.45), blur: 28, offset: NSSize(width: 0, height: -10)) {
+        cream.setFill()
+        disc.fill()
+    }
+    NSGradient(starting: cream, ending: creamDeep)!.draw(in: disc, angle: -90)
 }
 
 func drawIcon() {
     drawBackground()
-    drawMeter(CGRect(x: meterX, y: sessionY, width: meterWidth, height: sessionHeight),
-              share: 0.74, color: orange, deep: orangeDeep)
-    drawMeter(CGRect(x: meterX, y: weeklyY, width: meterWidth, height: weeklyHeight),
-              share: 0.46, color: blue, deep: blueDeep)
+    drawGauge()
+    drawHead()
 }
 
 func png(pixels: Int) -> Data {
