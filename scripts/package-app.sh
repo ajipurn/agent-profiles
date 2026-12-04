@@ -34,6 +34,25 @@ rm -rf "$APP_DIR"
 mkdir -p "$MACOS_DIR" "$RESOURCES_DIR" "$FRAMEWORKS_DIR" "$HELPERS_DIR"
 cp "$BIN_DIR/AgentProfiles" "$MACOS_DIR/AgentProfiles"
 chmod +x "$MACOS_DIR/AgentProfiles"
+# SwiftPM's Swift Build engine (the default with Xcode 27) records the
+# deployment target as the SDK version (minos 14.0, sdk 14.0). macOS then
+# treats the app as built for macOS 14 and draws the old window chrome, so
+# stamp the SDK it was actually built against. Read from the first slice;
+# vtool rewrites every slice of a universal binary.
+build_version() {
+  otool -l "$1" | awk -v key="$2" '/cmd LC_BUILD_VERSION/ { found = 1 } found && $1 == key { print $2; exit }'
+}
+sdk_version="$(xcrun --show-sdk-version)"
+linked_sdk="$(build_version "$MACOS_DIR/AgentProfiles" sdk)"
+if [[ -n "$sdk_version" && "$linked_sdk" != "$sdk_version" ]]; then
+  min_os="$(build_version "$MACOS_DIR/AgentProfiles" minos)"
+  vtool -set-build-version macos "$min_os" "$sdk_version" -replace \
+    -output "$MACOS_DIR/AgentProfiles.stamped" "$MACOS_DIR/AgentProfiles"
+  mv "$MACOS_DIR/AgentProfiles.stamped" "$MACOS_DIR/AgentProfiles"
+  echo "Stamped SDK $sdk_version (was $linked_sdk)"
+fi
+[[ "$(build_version "$MACOS_DIR/AgentProfiles" sdk)" == "$sdk_version" ]] \
+  || { echo "App binary does not record SDK $sdk_version" >&2; exit 1; }
 cp "$BIN_DIR/agent-profiles" "$HELPERS_DIR/agent-profiles"
 chmod +x "$HELPERS_DIR/agent-profiles"
 cp Support/Info.plist "$APP_DIR/Contents/Info.plist"
