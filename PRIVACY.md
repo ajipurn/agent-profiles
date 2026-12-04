@@ -22,7 +22,7 @@ The two providers work differently, and so does what the app touches for each.
 
 ## More providers
 
-Gemini, Antigravity, Cursor, GitHub Copilot, OpenCode, Kiro and Grok are off until turned on in Settings → More Providers. A provider that is on reads the sign-in its own app or CLI keeps on this Mac and sends that token only to its own service, to ask for usage. It never writes to those files or databases: a token refreshed for a request stays in memory. The one exception is switching Antigravity accounts, below. Nothing is read from browser cookies, and nothing from the Keychain except Antigravity's item below and this app's own copies of it, all through macOS's own `security` tool, which those items trust (no prompt).
+Gemini, Antigravity, Cursor, GitHub Copilot, OpenCode, Kiro and Grok are off until turned on in Settings, each in its own pane under Providers. A provider that is on reads the sign-in its own app or CLI keeps on this Mac and sends that token only to its own service, to ask for usage. It never writes to those files or databases: a token refreshed for a request stays in memory. The one exception is switching Antigravity accounts, below. Nothing is read from browser cookies, and nothing from the Keychain except Antigravity's item below and this app's own copies of it, all through macOS's own `security` tool, which those items trust (no prompt).
 
 
 | Provider | Reads | Sends it to |
@@ -43,7 +43,7 @@ Gemini, Antigravity, Cursor, GitHub Copilot, OpenCode, Kiro and Grok are off unt
 - A sign-in Antigravity has just made doesn't name its Google account. It is matched to a saved account by its refresh token, or else its account is asked of Google (`www.googleapis.com/oauth2/v2/userinfo`) with that sign-in, once.
 - Switching quits Antigravity, saves the sign-in it had, writes the chosen account's copy into Antigravity's Keychain item and opens Antigravity again if it was open. `agy` uses the same item, so it switches too.
 - The usage of saved accounts that aren't signed in comes from Cloud Code, with each account's own sign-in; its access token is renewed in memory only.
-- Forgetting an account in Settings → More Providers deletes its Keychain copy.
+- Forgetting an account in Settings → Antigravity deletes its Keychain copy.
 
 ## Status pages
 

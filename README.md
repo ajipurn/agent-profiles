@@ -105,7 +105,7 @@ other AI coding tools, so you see everything in one panel.
 ### More providers
 
 - **Gemini, Antigravity, Cursor, GitHub Copilot, OpenCode, Kiro and Grok**,
-  each turned on in Settings → More Providers. An Overview tab then lists
+  each turned on in its own pane in Settings, under Providers. An Overview tab then lists
   every provider, closest to running out first.
 
   <img src="docs/overview.png" width="300" alt="Overview tab: every provider with its two main limits, closest to running out first">
@@ -114,7 +114,8 @@ other AI coding tools, so you see everything in one panel.
 
 - **A two-bar icon**: the session window on top, the weekly one below, with
   the session, weekly or lower percentage beside it. It follows the frontmost
-  Claude, Codex or Antigravity app, or the provider you pick in Settings.
+  Claude, Codex or Antigravity app, the provider you pick in Settings → Menu Bar
+  (any provider that is on), or whichever has least left.
 - **Share safely.** *Copy Image* puts the current card on the clipboard with
   email addresses masked; the eye button masks them in the panel too.
 
@@ -187,7 +188,7 @@ Agent Profiles starts from the accounts you are already signed in to:
 - **Codex:** a login in `~/.codex/auth.json` that no saved account matches is
   saved on its own, named after its email. *Add Account* in the panel or
   Settings → Codex runs Codex's own sign-in for another one.
-- **Antigravity:** turn it on in Settings → More Providers, then click
+- **Antigravity:** turn it on in Settings → Antigravity, then click
   *Add Account* in its tab. Once any account is saved, other accounts you sign
   in to are saved too.
 
@@ -223,7 +224,7 @@ For Raycast, Alfred, Shortcuts or the shell (`open "agentprofiles://…"`):
 | `agentprofiles://claude-cli/<name>` | Switch the Claude Code profile (`Default` = plain `~/.claude`) |
 | `agentprofiles://codex/<name>` | Switch Codex (saved name, label or email) |
 | `agentprofiles://antigravity/<email>` | Switch Antigravity |
-| `agentprofiles://open[/<pane>]` | Open Settings: `general`, `notifications`, `claude`, `codex`, `providers`, `history` or `about` |
+| `agentprofiles://open[/<pane>]` | Open Settings: `general`, `menubar`, `notifications`, `claude`, `codex`, a provider (`gemini`, `antigravity`, `cursor`, `copilot`, `opencode`, `kiro`, `grok`), `history` or `about` |
 
 Claude Profiles' `claudeprofiles://switch|switch-cli|open` links still work.
 

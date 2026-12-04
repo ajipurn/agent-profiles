@@ -22,7 +22,7 @@ final class AntigravityAccountsModel: ObservableObject {
 
     /// Antigravity's sign-in changed (switched, added): its card reloads.
     var signInChanged: () -> Void = {}
-    /// Whether Antigravity is on in More Providers; nothing is read while it is off.
+    /// Whether Antigravity is turned on in Settings; nothing is read while it is off.
     var isActive: () -> Bool = { false }
 
     private let store: AntigravityAccounts

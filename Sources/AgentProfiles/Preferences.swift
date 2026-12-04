@@ -1,7 +1,8 @@
 import Foundation
 import AgentUI
 
-/// Which provider the menu bar icon follows.
+/// Claude and Codex, the two providers with accounts of their own. The menu
+/// bar can show any provider; see `Preferences.menuBarProviderID`.
 enum MenuBarProvider: String, CaseIterable, Identifiable {
     case claude, codex
 
@@ -52,7 +53,7 @@ enum Preferences {
     static let panelHotKeyKey = "panelHotKey"
     static let followTightestKey = "menuBarFollowsTightest"
 
-    /// Show whichever of Claude and Codex has less left; off unless turned on.
+    /// Show whichever provider has less left; off unless turned on.
     static var followTightest: Bool { UserDefaults.standard.bool(forKey: followTightestKey) }
 
     static var menuBarMetric: MenuBarMetric {
@@ -64,13 +65,15 @@ enum Preferences {
         UserDefaults.standard.object(forKey: panelHotKeyKey) as? Bool ?? true
     }
 
-    static var menuBarProvider: MenuBarProvider? {
-        get { UserDefaults.standard.string(forKey: menuBarProviderKey).flatMap(MenuBarProvider.init) }
-        set { UserDefaults.standard.set(newValue?.rawValue, forKey: menuBarProviderKey) }
+    /// The provider picked in Settings or the panel: "claude", "codex" or a
+    /// turned-on provider's ID ("gemini"). One that is off shows Claude.
+    static var menuBarProviderID: String? {
+        get { UserDefaults.standard.string(forKey: menuBarProviderKey) }
+        set { UserDefaults.standard.set(newValue, forKey: menuBarProviderKey) }
     }
 
-    /// Show the provider of the frontmost Claude, Codex or More Providers
-    /// app (Antigravity); on unless turned off.
+    /// Show the provider of the frontmost Claude, Codex or turned-on
+    /// provider's app (Antigravity); on unless turned off.
     static var followActiveApp: Bool {
         UserDefaults.standard.object(forKey: followActiveAppKey) as? Bool ?? true
     }

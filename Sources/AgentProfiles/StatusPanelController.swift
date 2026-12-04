@@ -25,7 +25,7 @@ final class StatusPanelController: NSObject {
     private let antigravity: AntigravityAccountsModel
     private let status: StatusModel
     private let defaultTab: () -> String
-    private let pickTab: (MenuBarProvider) -> Void
+    private let pickTab: (String) -> Void
     private let openSettings: (SettingsPane) -> Void
     private let switchCodex: (String) -> Void
     private let tab = TabSelection()
@@ -40,7 +40,7 @@ final class StatusPanelController: NSObject {
     init(claude: AppState, codex: AppModel, cost: CostModel, extras: ExtraProvidersModel,
          antigravity: AntigravityAccountsModel, status: StatusModel,
          defaultTab: @escaping () -> String,
-         pickTab: @escaping (MenuBarProvider) -> Void,
+         pickTab: @escaping (String) -> Void,
          openSettings: @escaping (SettingsPane) -> Void,
          switchCodex: @escaping (String) -> Void) {
         self.claude = claude
@@ -173,8 +173,8 @@ final class StatusPanelController: NSObject {
                 guard let self, id != self.tab.selected else { return }
                 self.tab.selected = id
                 // The menu bar icon (and Settings' "Show usage for") follows
-                // the Claude and Codex tabs.
-                if let provider = MenuBarProvider(rawValue: id) { self.pickTab(provider) }
+                // every provider's tab; Overview is not a provider.
+                if id != StatusPanelView.overviewID { self.pickTab(id) }
             },
             run: { [weak self] action in
                 guard let self else { return }
@@ -406,7 +406,7 @@ struct StatusPanelView: View {
                     PanelActionButton("Dashboard", symbol: "chart.bar") { actions.run(.open(url)) }
                 }
                 PanelActionButton("Copy Image", symbol: "photo.on.rectangle") { copyImage(card) }
-                PanelActionButton("Manage", symbol: "slider.horizontal.3") { actions.run(.settings(.providers)) }
+                PanelActionButton("Manage", symbol: "slider.horizontal.3") { actions.run(.settings(.provider(provider.id))) }
             }
         }
     }

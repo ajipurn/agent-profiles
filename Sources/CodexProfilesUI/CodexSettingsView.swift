@@ -15,6 +15,17 @@ public struct CodexSettingsView: View {
 
     public var body: some View {
         Form {
+            Section {
+                ProviderSettingsHeader(.codex, subtitle: headerSubtitle)
+                if model.needsSave, model.editor == nil {
+                    HStack {
+                        Text("This sign-in isn't saved as an account yet.")
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Save Current Account…") { model.beginSave() }
+                    }
+                }
+            }
             feedback
             if let editor = model.editor {
                 nameEditor(editor)
@@ -27,15 +38,6 @@ public struct CodexSettingsView: View {
                         Spacer()
                         Button("Cancel Sign-in") { model.cancelLogin() }
                     }
-                }
-            }
-            Section("Current Account") {
-                LabeledContent("Signed in as", value: model.currentTitle)
-                if model.live?.identity != nil {
-                    LabeledContent("Plan", value: model.currentSubtitle.isEmpty ? "–" : model.currentSubtitle)
-                }
-                if model.needsSave, model.editor == nil {
-                    Button("Save Current Account…") { model.beginSave() }
                 }
             }
             accounts
@@ -59,6 +61,13 @@ public struct CodexSettingsView: View {
             Text("Its saved login is deleted. If it is the active account, Codex stays signed in and it is not saved again automatically.")
         }
         .onAppear { model.refresh() }
+    }
+
+    /// "Signed in as Work · Plus", or "Not signed in".
+    private var headerSubtitle: String {
+        guard model.live?.identity != nil else { return model.currentTitle }
+        let plan = model.currentSubtitle
+        return "Signed in as \(model.currentTitle)" + (plan.isEmpty ? "" : " · \(plan)")
     }
 
     @ViewBuilder
