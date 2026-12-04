@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.17
+
+- The Settings sidebar has new icons. Every pane sits on a colored tile of the same size, as in System Settings. General, Menu Bar, Notifications, History and About use one matching icon set (Phosphor), and each provider shows its mark on its own color. A provider that is off has a gray tile.
+
 ## 1.4.16
 
 - Settings has a new look. Agent Profiles is now built with Xcode 27 and the newest macOS SDK, so its window gets the current macOS design instead of the older one: the floating sidebar, toolbar and controls.
