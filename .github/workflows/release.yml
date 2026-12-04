@@ -15,7 +15,10 @@ concurrency:
   cancel-in-progress: false
 jobs:
   release:
-    runs-on: macos-15
+    # The newest Xcode and macOS SDK (27): built with an older SDK, the
+    # app keeps that macOS's older look (sidebar, toolbar, controls). The
+    # image is arm64; x86_64 is cross-compiled for the universal build.
+    runs-on: xcode-27
     timeout-minutes: 45
     permissions:
       contents: write

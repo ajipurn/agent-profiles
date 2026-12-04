@@ -15,9 +15,17 @@ public struct CodexSettingsView: View {
 
     public var body: some View {
         Form {
-            Section {
-                ProviderSettingsHeader(.codex, subtitle: headerSubtitle)
-                if model.needsSave, model.editor == nil {
+            Section {} header: {
+                let card = model.cardModel
+                ProviderHero(.codex, subtitle: headerSubtitle, limits: card.limits, note: card.placeholder,
+                             footnote: card.subtitle,
+                             refresh: model.live?.file == nil ? nil : { model.refreshUsage(force: true) })
+                    .padding(.bottom, 6)
+                    // Line up with the boxes below; a header is inset.
+                    .padding(.horizontal, -10)
+            }
+            if model.needsSave, model.editor == nil {
+                Section {
                     HStack {
                         Text("This sign-in isn't saved as an account yet.")
                             .foregroundStyle(.secondary)

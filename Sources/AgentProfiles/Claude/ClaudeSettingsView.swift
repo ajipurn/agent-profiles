@@ -10,8 +10,16 @@ struct ClaudeSettingsView: View {
 
     var body: some View {
         Form {
-            Section {
-                ProviderSettingsHeader(.claude, subtitle: headerSubtitle)
+            Section {} header: {
+                let card = state.cardModel
+                ProviderHero(.claude, subtitle: headerSubtitle,
+                             limits: card.noLimit ? [] : card.limits,
+                             note: state.mode == .ready ? card.placeholder : nil,
+                             footnote: state.mode == .ready ? card.subtitle : nil,
+                             refresh: state.mode == .ready ? { state.refreshUsage(force: true) } : nil)
+                    .padding(.bottom, 6)
+                    // Line up with the boxes below; a header is inset.
+                    .padding(.horizontal, -10)
             }
             if !state.claudeAppFound {
                 Section {

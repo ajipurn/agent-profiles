@@ -1,6 +1,6 @@
 # Contributing
 
-Requires macOS 14+, Swift 6+ and Python 3. The Command Line Tools are enough for a build for your Mac; universal (arm64 + x86_64) builds need Xcode. `scripts/swift-env.sh` explains how the scripts build without Xcode.
+Requires macOS 14+, Swift 6+ and Python 3. The Command Line Tools are enough for a build for your Mac; universal (arm64 + x86_64) builds need Xcode. `scripts/swift-env.sh` explains how the scripts build without Xcode. Releases are built with Xcode 27 and the macOS 27 SDK (the `xcode-27` runner); a build without Xcode uses the macOS 26 SDK, so the window chrome can look slightly different from a release.
 
 ## Checks
 
