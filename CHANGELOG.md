@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.15
+
+- New app icon. The two stacked bars are replaced by a simpler mark: a profile picture whose shoulders are a usage meter. The menu bar icon is unchanged and still shows your live session and weekly meters.
+
 ## 1.4.14
 
 - Claude profiles that run on Microsoft Foundry (or Amazon Bedrock, Google Vertex AI, a gateway or an API key) now say "No limit". These providers bill per use and have no 5-hour or weekly limit, but the card used to show the numbers of the profile's claude.ai sign-in. The menu bar now shows full bars and ∞, the account list shows "No limit" and puts the profile last, and the profile is never suggested as the one with the most left or recorded in History.
