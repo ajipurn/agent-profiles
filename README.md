@@ -48,6 +48,16 @@ other AI coding tools, so you see everything in one panel.
 
 ## Features
 
+### Languages
+
+- **English and Hebrew**, selected in **Settings → General → Language**.
+  Restart the app after changing the language. **System** follows your macOS
+  preferred languages, with English as the fallback.
+- **Right-to-left Hebrew layouts** in Settings, the menu bar panel and copied
+  cards, while account names, provider IDs, commands and saved paths stay intact.
+
+See [Localization](docs/LOCALIZATION.md) for translation and packaging details.
+
 ### Accounts
 
 - **One-click switching** for Claude Desktop, Claude Code (CLI), Codex and

@@ -1,4 +1,5 @@
 import SwiftUI
+import AgentLocalization
 import AgentUI
 
 /// Settings → Menu Bar: which provider the icon shows, when it switches by
@@ -31,41 +32,41 @@ struct MenuBarSettingsView: View {
             Section {
                 ProviderChoiceGrid(choices: choices, selected: selected) { picked = $0 }
             } header: {
-                Text("Show usage for")
+                Text(L10n.tr("Show usage for"))
             } footer: {
                 if providers.active.isEmpty {
-                    Text("Turn on another provider under Providers in the sidebar to show it here.")
+                    Text(L10n.tr("Turn on another provider under Providers in the sidebar to show it here."))
                         .foregroundStyle(.secondary)
                 }
             }
             Section {
                 Toggle(isOn: $followActiveApp) {
-                    Text("Follow the active app")
-                    Text("Bringing Claude, Codex or a turned-on provider's app (such as Antigravity) to the front switches the icon to it. Other apps, terminals included, keep the last one.")
+                    Text(L10n.tr("Follow the active app"))
+                    Text(L10n.tr("Bringing Claude, Codex or a turned-on provider's app (such as Antigravity) to the front switches the icon to it. Other apps, terminals included, keep the last one."))
                 }
                 Toggle(isOn: $followTightest) {
-                    Text("Follow whichever has less left")
-                    Text("Shows the provider closest to running out instead of the one picked above. Following the active app comes first.")
+                    Text(L10n.tr("Follow whichever has less left"))
+                    Text(L10n.tr("Shows the provider closest to running out instead of the one picked above. Following the active app comes first."))
                 }
             } header: {
-                Text("Switch Automatically")
+                Text(L10n.tr("Switch Automatically"))
             }
             Section {
-                Toggle("Show percentage next to the icon", isOn: $showPercent)
-                Picker("Percentage shows", selection: $metric) {
+                Toggle(L10n.tr("Show percentage next to the icon"), isOn: $showPercent)
+                Picker(L10n.tr("Percentage shows"), selection: $metric) {
                     ForEach(MenuBarMetric.allCases) { Text($0.title).tag($0) }
                 }
                 .disabled(!showPercent)
             } header: {
-                Text("Icon")
+                Text(L10n.tr("Icon"))
             }
             Section {
                 Toggle(isOn: $panelHotKey) {
-                    Text("Open the panel with ⌘⌥0")
-                    Text("⌘⌥1…9 switches Claude profiles and ⌃⌥1…9 Codex accounts from anywhere.")
+                    Text(L10n.tr("Open the panel with ⌘⌥0"))
+                    Text(L10n.tr("⌘⌥1…9 switches Claude profiles and ⌃⌥1…9 Codex accounts from anywhere."))
                 }
             } header: {
-                Text("Keyboard")
+                Text(L10n.tr("Keyboard"))
             }
         }
         .formStyle(.grouped)
@@ -93,8 +94,8 @@ private struct MenuBarPreview: View {
                 .foregroundStyle(.primary)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 8) {
-                legend("Top bar", "session window")
-                legend("Bottom bar", "weekly window")
+                legend(L10n.tr("Top bar"), L10n.tr("session window"))
+                legend(L10n.tr("Bottom bar"), L10n.tr("weekly window"))
             }
             Spacer(minLength: 12)
             VStack(spacing: 5) {
@@ -109,7 +110,7 @@ private struct MenuBarPreview: View {
                 .padding(.horizontal, 8)
                 .frame(height: 24)
                 .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.primary.opacity(0.08)))
-                Text("Preview")
+                Text(L10n.tr("Preview"))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }

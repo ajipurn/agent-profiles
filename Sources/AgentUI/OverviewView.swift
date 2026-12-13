@@ -1,3 +1,4 @@
+import AgentLocalization
 import SwiftUI
 
 /// Every provider in one list: logo, account, its first two limits as
@@ -26,7 +27,7 @@ public struct OverviewView: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text("Closest to running out first")
+            Text(L10n.tr("Closest to running out first"))
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 4)
@@ -89,7 +90,7 @@ private struct OverviewRow: View {
                         .lineLimit(1)
                         .fixedSize()
                 } else if card.limits.isEmpty {
-                    Image(systemName: "chevron.right")
+                    Image(systemName: "chevron.forward")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(.tertiary)
                 } else {
@@ -105,6 +106,7 @@ private struct OverviewRow: View {
                                 UsageBar(remaining: limit.remaining, tint: UsageTint.color(limit.level), height: 4)
                                     .frame(width: 50)
                                 Text(UsageFormat.compact(limit.remaining, showsUsed: showsUsed))
+                                    .environment(\.layoutDirection, .leftToRight)
                                     .font(.system(size: 10.5, weight: .medium))
                                     .monospacedDigit()
                                     .foregroundStyle(UsageTint.text(limit.level))
@@ -136,15 +138,15 @@ private struct OverviewRow: View {
 
     /// The soonest reset of the two limits shown, as "↻ 1h 59m".
     private var reset: String? {
-        guard let date = row.card.limits.prefix(2).compactMap(\.resetsAt).filter({ $0 > Date() }).min(),
-              let text = UsageFormat.resetText(date, clock: UsageDisplay.resetAsClock) else { return nil }
-        return "↻ " + text.replacingOccurrences(of: "Resets in ", with: "").replacingOccurrences(of: "Resets ", with: "")
+        let now = Date()
+        guard let date = row.card.limits.prefix(2).compactMap(\.resetsAt).filter({ $0 > now }).min() else { return nil }
+        return "↻ " + UsageFormat.shortReset(date, now: now, clock: UsageDisplay.resetAsClock)
     }
 
     private var tooltip: String {
         if row.card.noLimit { return row.card.placeholder ?? UsageFormat.noLimit }
         return row.card.limits.map { limit in
-            var line = "\(limit.fullTitle): \(UsageFormat.percent(limit.remaining)) left"
+            var line = L10n.tr("%@: %@ left", limit.fullTitle, UsageFormat.percent(limit.remaining))
             if let reset = UsageFormat.resetText(limit.resetsAt, clock: UsageDisplay.resetAsClock) {
                 line += " · " + reset.lowercased()
             }
@@ -155,11 +157,11 @@ private struct OverviewRow: View {
     /// Short labels for the meters: "5h", "Wk", "Mo", "Day", else the first word.
     private func short(_ title: String) -> String {
         switch title {
-        case "Session", "5h limit": "5h"
-        case "Weekly", "Weekly limit": "Wk"
-        case "Monthly": "Mo"
-        case "Daily": "Day"
-        default: String(title.split(separator: " ").first ?? Substring(title))
+        case "Session", "5h limit": L10n.tr("5h")
+        case "Weekly", "Weekly limit": L10n.tr("Wk")
+        case "Monthly": L10n.tr("Mo")
+        case "Daily": L10n.tr("Day")
+        default: String(L10n.tr(title).split(separator: " ").first ?? Substring(L10n.tr(title)))
         }
     }
 }

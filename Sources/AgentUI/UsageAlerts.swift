@@ -1,3 +1,4 @@
+import AgentLocalization
 import Foundation
 
 /// Which usage notifications to send, and at what levels. Kept in
@@ -93,22 +94,22 @@ public enum UsageAlertPlanner {
                                       remaining: remaining))
             }
             let reset = UsageFormat.resetText(limit.resetsAt, now: now).map { $0 + "." } ?? ""
-            let name = limit.title.lowercased()
+            let name = limit.displayTitle.lowercased()
 
             // Back from empty: the window rolled over since the last look.
             if settings.resets, let before = previous[base], before <= settings.criticalLeft,
                remaining >= max(95, before + 50) {
-                add(.restored, "\(who): \(limit.title) reset", "\(UsageFormat.percent(remaining)) of the \(name) limit is available again.")
+                add(.restored, L10n.tr("%@: %@ reset", who, limit.displayTitle), L10n.tr("%@ of the %@ limit is available again.", UsageFormat.percent(remaining), name))
             }
 
             // Only the deepest level crossed fires.
             if settings.thresholds {
                 if remaining.rounded() <= 0 {
-                    add(.depleted, "\(who): \(limit.title) limit used up", reset)
+                    add(.depleted, L10n.tr("%@: %@ limit used up", who, limit.displayTitle), reset)
                 } else if remaining <= settings.criticalLeft {
-                    add(.critical, "\(who) is nearly out — \(UsageFormat.percent(remaining)) of \(name) left", reset)
+                    add(.critical, L10n.tr("%@ is nearly out — %@ of %@ left", who, UsageFormat.percent(remaining), name), reset)
                 } else if remaining <= settings.warningLeft {
-                    add(.warning, "\(who): \(UsageFormat.percent(remaining)) of \(name) left", reset)
+                    add(.warning, L10n.tr("%@: %@ of %@ left", who, UsageFormat.percent(remaining), name), reset)
                 }
             }
 
@@ -117,17 +118,18 @@ public enum UsageAlertPlanner {
                 let pace = limit.pace(now: now)
                 if pace.verdict == .over, let out = pace.runsOutAt, let resetsAt = limit.resetsAt,
                    resetsAt.timeIntervalSince(out) > 15 * 60 {
-                    add(.willRunOut, "\(who): \(limit.title) will run out at this pace",
-                        "About \(UsageFormat.duration(out.timeIntervalSince(now))) left — "
-                        + "\(UsageFormat.duration(resetsAt.timeIntervalSince(out))) before it resets.")
+                    add(.willRunOut, L10n.tr("%@: %@ will run out at this pace", who, limit.displayTitle),
+                        L10n.tr("About %@ left — %@ before it resets.",
+                                UsageFormat.duration(out.timeIntervalSince(now)),
+                                UsageFormat.duration(resetsAt.timeIntervalSince(out))))
                 }
             }
 
             // A weekly limit about to reset with most of it unused.
             if settings.useItOrLoseIt, (limit.window ?? 0) >= 6 * 86_400, remaining > 50,
                let resetsAt = limit.resetsAt, resetsAt > now, resetsAt.timeIntervalSince(now) <= 86_400 {
-                add(.useItOrLoseIt, "\(who): \(UsageFormat.percent(remaining)) of \(name) unused",
-                    "It resets in \(UsageFormat.duration(resetsAt.timeIntervalSince(now))).")
+                add(.useItOrLoseIt, L10n.tr("%@: %@ of %@ unused", who, UsageFormat.percent(remaining), name),
+                    L10n.tr("It resets in %@.", UsageFormat.duration(resetsAt.timeIntervalSince(now))))
             }
         }
         return due

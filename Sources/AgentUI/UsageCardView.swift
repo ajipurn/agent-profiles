@@ -1,3 +1,4 @@
+import AgentLocalization
 import SwiftUI
 import AppKit
 
@@ -10,6 +11,7 @@ public struct UsageBar: View {
     /// Where an even burn would be now (as a remaining share); a small tick.
     var evenTick: Double?
     @AppStorage(UsageDisplay.showsUsedKey) private var showsUsed = false
+    @Environment(\.layoutDirection) private var layoutDirection
 
     public init(remaining: Double?, tint: Color, height: CGFloat = 6, evenTick: Double? = nil) {
         self.remaining = remaining
@@ -39,7 +41,8 @@ public struct UsageBar: View {
                     Capsule()
                         .fill(Color.primary.opacity(0.45))
                         .frame(width: 2, height: height + 4)
-                        .offset(x: proxy.size.width * min(max(tick / 100, 0), 1) - 1)
+                        .offset(x: (proxy.size.width * min(max(tick / 100, 0), 1) - 1)
+                                * (layoutDirection == .rightToLeft ? -1 : 1))
                 }
             }
             .animation(.smooth(duration: 0.35), value: share)
@@ -82,7 +85,7 @@ public struct UsageCardView: View {
                         ForEach(Array(model.limits.enumerated()), id: \.element.id) { index, limit in
                             if let group = limit.group, index == 0 || model.limits[index - 1].group != group {
                                 VStack(alignment: .leading, spacing: 10) {
-                                    Text(group)
+                                    Text(L10n.tr(group))
                                         .font(.system(size: 13, weight: .semibold))
                                         .padding(.top, index == 0 ? 0 : 4)
                                     LimitRow(limit: limit, now: context.date)
@@ -144,7 +147,7 @@ public struct UsageCardView: View {
                         .foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
-                .help("Open \(model.provider.name) usage dashboard")
+                .help(L10n.tr("Open %@ usage dashboard", model.provider.name))
             }
         }
         .padding(.horizontal, 2)
@@ -164,7 +167,7 @@ private struct IncidentView: View {
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             if let url = incident.url {
-                Link("Status", destination: url)
+                Link(L10n.tr("Status"), destination: url)
                     .font(.caption.weight(.semibold))
             }
         }
@@ -219,11 +222,11 @@ private struct DetailRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(alignment: .firstTextBaseline) {
-                Text(detail.title)
+                Text(L10n.tr(detail.title))
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 8)
-                Text(detail.value)
+                Text(L10n.tr(detail.value))
                     .font(.system(size: 12, weight: .semibold))
                     .monospacedDigit()
             }
@@ -246,7 +249,7 @@ private struct LimitRow: View {
         VStack(alignment: .leading, spacing: 7) {
             HStack(alignment: .firstTextBaseline) {
                 // Under a group heading the title is secondary, as in Antigravity's Usage view.
-                Text(limit.title)
+                Text(limit.displayTitle)
                     .font(.system(size: limit.group == nil ? 13 : 12, weight: limit.group == nil ? .semibold : .medium))
                     .foregroundStyle(limit.group == nil ? .primary : .secondary)
                 Spacer(minLength: 8)
@@ -263,7 +266,7 @@ private struct LimitRow: View {
                         .contentTransition(.numericText())
                 }
                 .buttonStyle(.plain)
-                .help(showsUsed ? "Show what's left" : "Show what's used")
+                .help(showsUsed ? L10n.tr("Show what's left") : L10n.tr("Show what's used"))
                 Spacer(minLength: 8)
                 if let reset = UsageFormat.resetText(limit.resetsAt, now: now, clock: resetAsClock) {
                     Button { resetAsClock.toggle() } label: {
@@ -273,7 +276,7 @@ private struct LimitRow: View {
                             .monospacedDigit()
                     }
                     .buttonStyle(.plain)
-                    .help(resetAsClock ? "Show as countdown" : "Show as clock time")
+                    .help(resetAsClock ? L10n.tr("Show as countdown") : L10n.tr("Show as clock time"))
                 }
             }
         }
@@ -285,13 +288,13 @@ private struct LimitRow: View {
         switch pace.verdict {
         case .comfortable:
             if let left = pace.projectedLeft {
-                Text("~\(Int(left.rounded()))% left at reset")
+                Text(L10n.tr("~%d%% left at reset", Int(left.rounded())))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
         case .tight:
             if let left = pace.projectedLeft {
-                Text("~\(max(1, Int(left.rounded())))% spare")
+                Text(L10n.tr("~%d%% spare", max(1, Int(left.rounded()))))
                     .font(.caption.weight(.medium))
                     .foregroundStyle(PanelColors.warning)
             }
@@ -370,12 +373,12 @@ public struct AccountListView: View {
         let showsResets = accounts.contains { $0.hasPendingReset() }
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: AccountRowView.columnSpacing) {
-                Text("Switch Account")
+                Text(L10n.tr("Switch Account"))
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
-                heading("5h")
-                heading("Week")
+                heading(L10n.tr("5h"))
+                heading(L10n.tr("Week"))
             }
             .padding(.leading, 4)
             .padding(.trailing, AccountRowView.inset + 4)
@@ -469,7 +472,7 @@ public struct AccountRowView: View {
                         }
                     }
                     if isBest {
-                        Text("Most left")
+                        Text(L10n.tr("Most left"))
                             .font(.system(size: 9.5, weight: .semibold))
                             .foregroundStyle(Color.green)
                     } else if let note = account.note {
@@ -521,7 +524,8 @@ public struct AccountRowView: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel(account.noLimit
             ? "\(title): \(UsageFormat.noLimit.lowercased())"
-            : "\(title): \(UsageFormat.percent(account.session?.remaining)) of session, \(UsageFormat.percent(account.weekly?.remaining)) of week left")
+            : L10n.tr("%@: %@ of session, %@ of week left", title,
+                      UsageFormat.percent(account.session?.remaining), UsageFormat.percent(account.weekly?.remaining)))
     }
 
     /// Initials, or an arrow while hovered: "switch to this one".
@@ -532,19 +536,19 @@ public struct AccountRowView: View {
                 .font(.system(size: 10, weight: .bold))
                 .foregroundStyle(tint)
                 .opacity(lit ? 0 : 1)
-            Image(systemName: "arrow.right")
+            Image(systemName: "arrow.forward")
                 .font(.system(size: 10.5, weight: .bold))
                 .foregroundStyle(.white)
                 .opacity(lit ? 1 : 0)
-                .offset(x: lit ? 0 : -3)
+                .offset(x: lit ? 0 : (L10n.isRightToLeft ? 3 : -3))
         }
         .frame(width: Self.avatar, height: Self.avatar)
     }
 
     private var tooltip: String {
         func line(_ name: String, _ limit: UsageLimit?) -> String {
-            guard let limit, let remaining = limit.remaining else { return "\(name): no data yet" }
-            var text = "\(name): \(UsageFormat.percent(remaining)) left"
+            guard let limit, let remaining = limit.remaining else { return L10n.tr("%@: no data yet", name) }
+            var text = L10n.tr("%@: %@ left", name, UsageFormat.percent(remaining))
             if let reset = UsageFormat.resetText(limit.resetsAt, clock: UsageDisplay.resetAsClock) {
                 text += " · \(reset.lowercased())"
             }
@@ -552,9 +556,9 @@ public struct AccountRowView: View {
         }
         // The name first: a long one is cut short in the row.
         if account.noLimit {
-            return [title, "No 5-hour or weekly limit" + (account.note.map { " (\($0))" } ?? "")].joined(separator: "\n")
+            return [title, L10n.tr("No 5-hour or weekly limit") + (account.note.map { " (\($0))" } ?? "")].joined(separator: "\n")
         }
-        return [title, line("Session (5h)", account.session), line("Weekly", account.weekly)].joined(separator: "\n")
+        return [title, line(L10n.tr("Session (5h)"), account.session), line(L10n.tr("Weekly"), account.weekly)].joined(separator: "\n")
     }
 
     static func initials(_ name: String) -> String {
@@ -581,6 +585,7 @@ private struct WindowColumn: View {
         VStack(alignment: .leading, spacing: 3) {
             // One line always: "100%" wrapped to "100 / %" in the 1.4.0 release build.
             Text(UsageFormat.compact(limit?.remaining, showsUsed: showsUsed))
+                .environment(\.layoutDirection, .leftToRight)
                 .font(.system(size: 11, weight: .medium))
                 .monospacedDigit()
                 .foregroundStyle(verdict == .comfortable ? Color.primary : UsageTint.text(verdict))
@@ -666,7 +671,7 @@ public struct ProviderSwitcherView: View {
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .help(tile.style.name)
+                .help(L10n.tr(tile.style.name))
             }
         }
         .padding(3)
@@ -677,7 +682,7 @@ public struct ProviderSwitcherView: View {
 
     @ViewBuilder
     private func label(_ tile: Tile, isSelected: Bool) -> some View {
-        let percent = Text(tile.id == "overview" ? "All"
+        let percent = Text(tile.id == "overview" ? L10n.tr("All")
                            : tile.noLimit ? UsageFormat.noLimitSymbol
                            : UsageFormat.compact(tile.remaining, showsUsed: showsUsed))
             .font(.system(size: compact ? 9.5 : 11, weight: .medium))
@@ -698,7 +703,7 @@ public struct ProviderSwitcherView: View {
         } else {
             HStack(spacing: 6) {
                 logo
-                Text(tile.style.name)
+                Text(L10n.tr(tile.style.name))
                     .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
                     .foregroundStyle(isSelected ? Color.primary : Color.secondary)
                 percent

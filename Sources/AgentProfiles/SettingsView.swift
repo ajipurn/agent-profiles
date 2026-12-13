@@ -1,4 +1,5 @@
 import SwiftUI
+import AgentLocalization
 import ServiceManagement
 import AgentUI
 import CodexProfilesUI
@@ -53,11 +54,11 @@ enum SettingsPane: Hashable, Identifiable, RawRepresentable {
     /// Panes that are not about one provider: their title, icon and tint.
     fileprivate var plain: (title: String, icon: PhosphorIcon.Name, tint: Color)? {
         switch self {
-        case .general: ("General", .gearSix, .gray)
-        case .menuBar: ("Menu Bar", .browser, Color(white: 0.22))
-        case .notifications: ("Notifications", .bell, .red)
-        case .history: ("History", .chartLineUp, .indigo)
-        case .about: ("About", .info, .gray)
+        case .general: (L10n.tr("General"), .gearSix, .gray)
+        case .menuBar: (L10n.tr("Menu Bar"), .browser, Color(white: 0.22))
+        case .notifications: (L10n.tr("Notifications"), .bell, .red)
+        case .history: (L10n.tr("History"), .chartLineUp, .indigo)
+        case .about: (L10n.tr("About"), .info, .gray)
         case .claude, .codex, .provider: nil
         }
     }
@@ -84,7 +85,7 @@ struct SettingsView: View {
                     sidebarRow(.menuBar)
                     sidebarRow(.notifications)
                 }
-                Section("Providers") {
+                Section(L10n.tr("Providers")) {
                     sidebarRow(.claude)
                     sidebarRow(.codex)
                     ForEach(providers.providers, id: \.id) { provider in
@@ -148,7 +149,7 @@ struct SettingsView: View {
                 case .normal:
                     EmptyView()
                 case .off:
-                    Text("Off")
+                    Text(L10n.tr("Off"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 case .attention(let reason):
@@ -218,18 +219,18 @@ struct SettingsView: View {
     private func rowState(_ item: SettingsPane) -> RowState {
         switch item {
         case .claude:
-            if claude.brokenLink { return .attention("The Claude folder link is broken") }
+            if claude.brokenLink { return .attention(L10n.tr("The Claude folder link is broken")) }
             let card = claude.cardModel
             if card.noLimit { return .noLimit }
             return Self.meter(card.isStale ? [] : card.limits)
         case .codex:
-            if codex.liveUsage.error == AppModel.signInAgainMessage { return .attention("Codex needs you to sign in again") }
+            if codex.liveUsage.error == AppModel.signInAgainMessage { return .attention(L10n.tr("Codex needs you to sign in again")) }
             let card = codex.cardModel
             return Self.meter(card.isStale ? [] : card.limits)
         case .provider(let id):
             guard providers.isEnabled(id) else { return .off }
             let state = providers.states[id]
-            if state?.isUnauthorized == true { return .attention("Sign in again in its own app or CLI") }
+            if state?.isUnauthorized == true { return .attention(L10n.tr("Sign in again in its own app or CLI")) }
             if let error = state?.error, state?.snapshot == nil { return .attention(error) }
             return Self.meter(state?.snapshot.map(ExtraProvidersModel.limits) ?? [])
         default:
@@ -251,7 +252,7 @@ struct SettingsView: View {
         case .claude:
             claude.manager.ordered(claude.profiles).map { HistoryAccount(id: $0, name: $0) }
         case .codex:
-            codex.hotkeyAccountIDs.map { HistoryAccount(id: $0, name: codex.accountName($0) ?? "Codex account") }
+            codex.hotkeyAccountIDs.map { HistoryAccount(id: $0, name: codex.accountName($0) ?? L10n.tr("Codex account")) }
         }
     }
 }
@@ -291,6 +292,7 @@ private struct SidebarTile<Glyph: View>: View {
 /// The menu bar icon has its own pane.
 struct GeneralSettingsView: View {
     @ObservedObject var updates: UpdateController
+    @AppStorage(L10n.preferenceKey) private var language = L10n.defaultPreference
     @AppStorage(Preferences.showCostKey) private var showCost = true
     @AppStorage(UsageDisplay.showsUsedKey) private var showsUsed = false
     @AppStorage(UsageDisplay.resetClockKey) private var resetAsClock = false
@@ -302,35 +304,45 @@ struct GeneralSettingsView: View {
     var body: some View {
         Form {
             Section {
-                Toggle(isOn: $showCost) {
-                    Text("Show estimated cost")
-                    Text("Priced from the local Claude Code and Codex logs on this Mac.")
+                Picker(L10n.tr("Language"), selection: $language) {
+                    ForEach(AppLanguage.allCases) { language in
+                        Text(language.title).tag(language)
+                    }
                 }
-                Toggle(isOn: $showsUsed) {
-                    Text("Show used instead of left")
-                    Text("Percentages and bars count up as a limit fills.")
-                }
-                Toggle(isOn: $resetAsClock) {
-                    Text("Show resets as clock times")
-                    Text("“Resets 3:40 PM” instead of “Resets in 2h 5m”.")
-                }
-                Toggle("Sort accounts by what they have left", isOn: $sortByHeadroom)
-                Toggle(isOn: $hidePersonal) {
-                    Text("Hide email addresses")
-                    Text("Helps when sharing your screen.")
-                }
-                Toggle(isOn: $statusChecks) {
-                    Text("Show provider status incidents")
-                    Text("From each provider's public status page.")
-                }
-            } header: {
-                Text("Panel")
             } footer: {
-                Text("Clicking a percentage or a reset time in the panel flips it too.")
+                Text(L10n.tr("Language changes take effect after restarting Agent Profiles."))
                     .foregroundStyle(.secondary)
             }
-            Section("Startup") {
-                Toggle("Launch at login", isOn: $launchAtLogin)
+            Section {
+                Toggle(isOn: $showCost) {
+                    Text(L10n.tr("Show estimated cost"))
+                    Text(L10n.tr("Priced from the local Claude Code and Codex logs on this Mac."))
+                }
+                Toggle(isOn: $showsUsed) {
+                    Text(L10n.tr("Show used instead of left"))
+                    Text(L10n.tr("Percentages and bars count up as a limit fills."))
+                }
+                Toggle(isOn: $resetAsClock) {
+                    Text(L10n.tr("Show resets as clock times"))
+                    Text(L10n.tr("“Resets 3:40 PM” instead of “Resets in 2h 5m”."))
+                }
+                Toggle(L10n.tr("Sort accounts by what they have left"), isOn: $sortByHeadroom)
+                Toggle(isOn: $hidePersonal) {
+                    Text(L10n.tr("Hide email addresses"))
+                    Text(L10n.tr("Helps when sharing your screen."))
+                }
+                Toggle(isOn: $statusChecks) {
+                    Text(L10n.tr("Show provider status incidents"))
+                    Text(L10n.tr("From each provider's public status page."))
+                }
+            } header: {
+                Text(L10n.tr("Panel"))
+            } footer: {
+                Text(L10n.tr("Clicking a percentage or a reset time in the panel flips it too."))
+                    .foregroundStyle(.secondary)
+            }
+            Section(L10n.tr("Startup")) {
+                Toggle(L10n.tr("Launch at login"), isOn: $launchAtLogin)
                     .onChange(of: launchAtLogin) { _, on in
                         do {
                             if on { try SMAppService.mainApp.register() }
@@ -342,10 +354,10 @@ struct GeneralSettingsView: View {
                     }
             }
             Section {
-                Toggle("Check for updates automatically", isOn: Binding(
+                Toggle(L10n.tr("Check for updates automatically"), isOn: Binding(
                     get: { updates.automaticallyChecks }, set: { updates.setAutomaticChecks($0) }))
                     .disabled(!updates.isAvailable)
-                Toggle("Download and install updates automatically", isOn: Binding(
+                Toggle(L10n.tr("Download and install updates automatically"), isOn: Binding(
                     get: { updates.automaticallyInstalls }, set: { updates.setAutomaticInstallation($0) }))
                     .disabled(!updates.isAvailable || !updates.automaticallyChecks)
                 HStack {
@@ -353,16 +365,16 @@ struct GeneralSettingsView: View {
                         Text(reason).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button("Check for Updates…") { updates.checkForUpdates() }
+                    Button(L10n.tr("Check for Updates…")) { updates.checkForUpdates() }
                         .disabled(!updates.canCheckForUpdates)
                 }
             } header: {
-                Text("Updates")
+                Text(L10n.tr("Updates"))
             }
             Section {
                 HStack {
                     Spacer()
-                    Button("Quit Agent Profiles") { NSApp.terminate(nil) }
+                    Button(L10n.tr("Quit Agent Profiles")) { NSApp.terminate(nil) }
                 }
             }
         }
@@ -392,9 +404,9 @@ struct AboutView: View {
                 .frame(width: 96, height: 96)
             Text("Agent Profiles")
                 .font(.title2.weight(.semibold))
-            Text("Version \(version)")
+            Text(L10n.tr("Version %@", version))
                 .foregroundStyle(.secondary)
-            Text("Switch Claude, Codex and Antigravity accounts and keep an eye on every AI tool's usage limits.")
+            Text(L10n.tr("Switch Claude, Codex and Antigravity accounts and keep an eye on every AI tool's usage limits."))
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 380)
                 .padding(.top, 4)
@@ -405,14 +417,14 @@ struct AboutView: View {
                 }
             }
             .padding(.top, 4)
-            Button("Check for Updates…") { updates.checkForUpdates() }
+            Button(L10n.tr("Check for Updates…")) { updates.checkForUpdates() }
                 .disabled(!updates.canCheckForUpdates)
                 .padding(.top, 6)
             Spacer().frame(height: 10)
-            Text("Inspired by OpenUsage by Robin Ebers and CodexBar by Peter Steinberger.")
+            Text(L10n.tr("Inspired by OpenUsage by Robin Ebers and CodexBar by Peter Steinberger."))
                 .font(.footnote)
                 .foregroundStyle(.secondary)
-            Text("Not affiliated with Anthropic, OpenAI or any other provider shown.")
+            Text(L10n.tr("Not affiliated with Anthropic, OpenAI or any other provider shown."))
                 .font(.footnote)
                 .foregroundStyle(.tertiary)
         }
@@ -433,45 +445,45 @@ struct NotificationSettingsView: View {
         Form {
             Section {
                 Toggle(isOn: $thresholds) {
-                    Text("Low usage")
-                    Text("Once per window, at the deepest level it has reached.")
+                    Text(L10n.tr("Low usage"))
+                    Text(L10n.tr("Once per window, at the deepest level it has reached."))
                 }
-                LabeledContent("Warn at") {
+                LabeledContent(L10n.tr("Warn at")) {
                     HStack {
                         Slider(value: $warningLeft, in: 15...60, step: 5)
                             .frame(width: 180)
-                        Text("\(Int(warningLeft))% left").monospacedDigit().frame(width: 64, alignment: .trailing)
+                        Text(L10n.tr("%d%% left", Int(warningLeft))).monospacedDigit().frame(minWidth: 80, alignment: .trailing)
                     }
                 }
                 .disabled(!thresholds)
-                LabeledContent("Critical at") {
+                LabeledContent(L10n.tr("Critical at")) {
                     HStack {
                         Slider(value: $criticalLeft, in: 5...25, step: 5)
                             .frame(width: 180)
-                        Text("\(Int(criticalLeft))% left").monospacedDigit().frame(width: 64, alignment: .trailing)
+                        Text(L10n.tr("%d%% left", Int(criticalLeft))).monospacedDigit().frame(minWidth: 80, alignment: .trailing)
                     }
                 }
                 .disabled(!thresholds)
             } header: {
-                Text("Limits")
+                Text(L10n.tr("Limits"))
             } footer: {
-                Text("Alerts cover Claude, Codex and every provider that is turned on. A critical Claude or Codex alert suggests the account with the most left; clicking the notification switches to it.")
+                Text(L10n.tr("Alerts cover Claude, Codex and every provider that is turned on. A critical Claude or Codex alert suggests the account with the most left; clicking the notification switches to it."))
                     .foregroundStyle(.secondary)
             }
             .onChange(of: warningLeft) { _, value in if criticalLeft >= value { criticalLeft = max(5, value - 5) } }
             .onChange(of: criticalLeft) { _, value in if warningLeft <= value { warningLeft = min(60, value + 5) } }
             Section {
                 Toggle(isOn: $willRunOut) {
-                    Text("Will run out before it resets")
-                    Text("Judged from the burn rate so far in the window.")
+                    Text(L10n.tr("Will run out before it resets"))
+                    Text(L10n.tr("Judged from the burn rate so far in the window."))
                 }
-                Toggle("A used-up limit has reset", isOn: $resets)
+                Toggle(L10n.tr("A used-up limit has reset"), isOn: $resets)
                 Toggle(isOn: $useItOrLoseIt) {
-                    Text("Weekly limit resets soon with most of it unused")
-                    Text("A day before the reset, when more than half is left.")
+                    Text(L10n.tr("Weekly limit resets soon with most of it unused"))
+                    Text(L10n.tr("A day before the reset, when more than half is left."))
                 }
             } header: {
-                Text("Pace")
+                Text(L10n.tr("Pace"))
             }
         }
         .formStyle(.grouped)

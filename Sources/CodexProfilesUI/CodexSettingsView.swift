@@ -1,3 +1,4 @@
+import AgentLocalization
 import SwiftUI
 import AgentUI
 import CodexProfilesCore
@@ -27,10 +28,10 @@ public struct CodexSettingsView: View {
             if model.needsSave, model.editor == nil {
                 Section {
                     HStack {
-                        Text("This sign-in isn't saved as an account yet.")
+                        Text(L10n.tr("This sign-in isn't saved as an account yet."))
                             .foregroundStyle(.secondary)
                         Spacer()
-                        Button("Save Current Account…") { model.beginSave() }
+                        Button(L10n.tr("Save Current Account…")) { model.beginSave() }
                     }
                 }
             }
@@ -42,31 +43,31 @@ public struct CodexSettingsView: View {
                 Section {
                     HStack {
                         ProgressView().controlSize(.small)
-                        Text("Finish signing in in Terminal.")
+                        Text(L10n.tr("Finish signing in in Terminal."))
                         Spacer()
-                        Button("Cancel Sign-in") { model.cancelLogin() }
+                        Button(L10n.tr("Cancel Sign-in")) { model.cancelLogin() }
                     }
                 }
             }
             accounts
-            Section("Options") {
-                Toggle("Restart ChatGPT after switching", isOn: setting(\.restartChatGPT))
-                Toggle("Refresh usage automatically", isOn: setting(\.autoRefresh))
-                Toggle("Hide email addresses", isOn: setting(\.hideEmails))
-                Picker("Sort accounts by", selection: setting(\.sortOrder)) {
-                    ForEach(ProfileSortOrder.allCases, id: \.self) { Text($0.title).tag($0) }
+            Section(L10n.tr("Options")) {
+                Toggle(L10n.tr("Restart ChatGPT after switching"), isOn: setting(\.restartChatGPT))
+                Toggle(L10n.tr("Refresh usage automatically"), isOn: setting(\.autoRefresh))
+                Toggle(L10n.tr("Hide email addresses"), isOn: setting(\.hideEmails))
+                Picker(L10n.tr("Sort accounts by"), selection: setting(\.sortOrder)) {
+                    ForEach(ProfileSortOrder.allCases, id: \.self) { Text(L10n.tr($0.title)).tag($0) }
                 }
             }
         }
         .formStyle(.grouped)
         .confirmationDialog(
-            "Remove \(confirmingRemoval.map(model.displayName(for:)) ?? "this account")?",
+            L10n.tr("Remove %@?", confirmingRemoval.map(model.displayName(for:)) ?? L10n.tr("this account")),
             isPresented: Binding(get: { confirmingRemoval != nil }, set: { if !$0 { confirmingRemoval = nil } }),
             presenting: confirmingRemoval
         ) { profile in
-            Button("Remove", role: .destructive) { model.delete(profile) }
+            Button(L10n.tr("Remove"), role: .destructive) { model.delete(profile) }
         } message: { _ in
-            Text("Its saved login is deleted. If it is the active account, Codex stays signed in and it is not saved again automatically.")
+            Text(L10n.tr("Its saved login is deleted. If it is the active account, Codex stays signed in and it is not saved again automatically."))
         }
         .onAppear { model.refresh() }
     }
@@ -75,7 +76,7 @@ public struct CodexSettingsView: View {
     private var headerSubtitle: String {
         guard model.live?.identity != nil else { return model.currentTitle }
         let plan = model.currentSubtitle
-        return "Signed in as \(model.currentTitle)" + (plan.isEmpty ? "" : " · \(plan)")
+        return L10n.tr("Signed in as %@", model.currentTitle) + (plan.isEmpty ? "" : " · \(plan)")
     }
 
     @ViewBuilder
@@ -86,7 +87,7 @@ public struct CodexSettingsView: View {
                     Label(error, systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(.red)
                     Spacer()
-                    Button("Dismiss") { model.dismissError() }
+                    Button(L10n.tr("Dismiss")) { model.dismissError() }
                 }
             }
         } else if let status = model.status {
@@ -101,13 +102,13 @@ public struct CodexSettingsView: View {
 
     private func nameEditor(_ editor: AppModel.EditorMode) -> some View {
         Section(editorTitle(editor)) {
-            TextField("Account name", text: $model.draftName)
+            TextField(L10n.tr("Account name"), text: $model.draftName)
                 .focused($nameFocused)
                 .onSubmit { model.commitEditor() }
             HStack {
                 Spacer()
-                Button("Cancel") { model.cancelEditor() }
-                Button("Save") { model.commitEditor() }
+                Button(L10n.tr("Cancel")) { model.cancelEditor() }
+                Button(L10n.tr("Save")) { model.commitEditor() }
                     .keyboardShortcut(.defaultAction)
                     .disabled(model.isBusy)
             }
@@ -117,32 +118,32 @@ public struct CodexSettingsView: View {
 
     private func editorTitle(_ editor: AppModel.EditorMode) -> String {
         switch editor {
-        case .save: "Save the current account"
-        case .add: "Name the new account"
-        case .rename: "Rename account"
+        case .save: L10n.tr("Save the current account")
+        case .add: L10n.tr("Name the new account")
+        case .rename: L10n.tr("Rename account")
         }
     }
 
     private var accounts: some View {
         Section {
             if model.profiles.count > 5 {
-                TextField("Search accounts", text: $model.searchText)
+                TextField(L10n.tr("Search accounts"), text: $model.searchText)
             }
             if model.profiles.isEmpty {
-                Text("No saved accounts yet.")
+                Text(L10n.tr("No saved accounts yet."))
                     .foregroundStyle(.secondary)
             }
             ForEach(model.visibleProfiles) { profile in
                 row(profile)
             }
         } header: {
-            Text("Accounts")
+            Text(L10n.tr("Accounts"))
         } footer: {
             HStack {
-                Text("⌃⌥1…9 switches from anywhere: favorites first, then by name.")
+                Text(L10n.tr("⌃⌥1…9 switches from anywhere: favorites first, then by name."))
                     .foregroundStyle(.secondary)
                 Spacer()
-                Button("Add Account…") { model.beginAdd() }
+                Button(L10n.tr("Add Account…")) { model.beginAdd() }
                     .disabled(model.isBusy || model.pendingNewLogin)
             }
         }
@@ -161,7 +162,7 @@ public struct CodexSettingsView: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                     if active {
-                        Text("Active")
+                        Text(L10n.tr("Active"))
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(ProviderStyle.codex.accent)
                     }
@@ -179,14 +180,14 @@ public struct CodexSettingsView: View {
                     .foregroundStyle(favorite ? Color.yellow : Color.secondary)
             }
             .buttonStyle(.borderless)
-            .help(favorite ? "Remove from favorites" : "Add to favorites")
+            .help(favorite ? L10n.tr("Remove from favorites") : L10n.tr("Add to favorites"))
             if !active {
-                Button("Switch") { model.switchTo(profile) }
+                Button(L10n.tr("Switch")) { model.switchTo(profile) }
                     .disabled(!model.canSwitch)
             }
             Menu {
-                Button("Rename…") { model.beginRename(profile) }
-                Button("Remove…", role: .destructive) { confirmingRemoval = profile }
+                Button(L10n.tr("Rename…")) { model.beginRename(profile) }
+                Button(L10n.tr("Remove…"), role: .destructive) { confirmingRemoval = profile }
             } label: {
                 Image(systemName: "ellipsis.circle")
             }
@@ -201,9 +202,9 @@ public struct CodexSettingsView: View {
         var parts: [String] = []
         if let subtitle = profile.identity?.subtitle, !subtitle.isEmpty { parts.append(subtitle) }
         if let usage = model.profileUsage[profile.id]?.usage {
-            parts.append(usage.windows.map { "\($0.label) \($0.remainingDisplay)%" }.joined(separator: " · "))
+            parts.append(usage.windows.map { "\(UsageFormat.windowLabel($0.label)) \($0.remainingDisplay)%" }.joined(separator: " · "))
         } else if model.profileUsage[profile.id]?.error != nil {
-            parts.append("Usage unavailable")
+            parts.append(L10n.tr("Usage unavailable"))
         }
         return parts.isEmpty ? "–" : parts.joined(separator: " · ")
     }

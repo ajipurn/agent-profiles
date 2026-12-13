@@ -1,3 +1,4 @@
+import AgentLocalization
 import Foundation
 import ClaudeProfilesCore
 
@@ -18,18 +19,19 @@ extension ProfileUsage {
 
     var tooltip: String {
         let rel = RelativeDateTimeFormatter()
+        rel.locale = L10n.locale
         var lines: [String] = []
         func line(_ name: String, _ w: Window?) {
             guard let w else { return }
-            var text = "\(name): \(w.remainingPercent)% left"
+            var text = L10n.tr("%@: %d%% left", name, w.remainingPercent)
             if !w.expired, let resetsAt = w.resetsAt {
-                text += " — resets \(rel.localizedString(for: resetsAt, relativeTo: Date()))"
+                text = L10n.tr("%@ — resets %@", text, rel.localizedString(for: resetsAt, relativeTo: Date()))
             }
             lines.append(text)
         }
-        line("Session (5h)", fiveHour)
-        line("Week", sevenDay)
-        lines.append("From Claude's own last check, \(rel.localizedString(for: asOf, relativeTo: Date()))")
+        line(L10n.tr("Session (5h)"), fiveHour)
+        line(L10n.tr("Week"), sevenDay)
+        lines.append(L10n.tr("From Claude's own last check, %@", rel.localizedString(for: asOf, relativeTo: Date())))
         return lines.joined(separator: "\n")
     }
 }

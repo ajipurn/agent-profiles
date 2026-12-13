@@ -1,3 +1,4 @@
+import AgentLocalization
 import Foundation
 import AgentUI
 
@@ -37,7 +38,7 @@ final class AlertCenter {
             var userInfo: [String: String] = [:]
             if let switchKey, [.critical, .depleted, .willRunOut].contains(alert.kind),
                let best = Self.best(alternatives, for: alert.limitTitle) {
-                body += (body.isEmpty ? "" : " ") + "Click to switch to \(best.title) (\(UsageFormat.percent(best.usable)) left)."
+                body += (body.isEmpty ? "" : " ") + L10n.tr("Click to switch to %@ (%@ left).", best.title, UsageFormat.percent(best.usable))
                 userInfo[switchKey] = best.id
             }
             Notifier.post(alert.title, body, userInfo: userInfo)
@@ -50,7 +51,7 @@ final class AlertCenter {
     /// Once per lapse: the provider's saved sign-in was refused.
     func signIn(provider: String, expired: Bool) {
         if expired, expiredSignIns.insert(provider).inserted {
-            Notifier.post("\(provider): sign in again", "Its saved sign-in no longer works, so usage can't be updated.")
+            Notifier.post(L10n.tr("%@: sign in again", provider), L10n.tr("Its saved sign-in no longer works, so usage can't be updated."))
         } else if !expired {
             expiredSignIns.remove(provider)
         }

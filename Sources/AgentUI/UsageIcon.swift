@@ -1,3 +1,4 @@
+import AgentLocalization
 import AppKit
 
 /// The menu bar icon: an 18×18 pt template image with two meters, session on
@@ -41,7 +42,7 @@ public enum UsageIcon {
             return true
         }
         image.isTemplate = true
-        image.accessibilityDescription = "Usage"
+        image.accessibilityDescription = L10n.tr("Usage")
         cache[key] = image
         return image
     }

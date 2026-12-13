@@ -1,3 +1,4 @@
+import AgentLocalization
 import AppKit
 import Darwin
 import Foundation
@@ -84,7 +85,7 @@ public final class AppModel {
 
     public func displayName(for profile: Profile) -> String {
         if settings.hideEmails && Profile.looksLikeEmail(profile.displayName) {
-            return "Account \((profiles.firstIndex(where: { $0.id == profile.id }) ?? 0) + 1)"
+            return L10n.tr("Account %d", (profiles.firstIndex(where: { $0.id == profile.id }) ?? 0) + 1)
         }
         return profile.displayName
     }
@@ -102,12 +103,12 @@ public final class AppModel {
         if let active = profiles.first(where: { $0.id == live?.matchingProfileID }) {
             return displayName(for: active)
         }
-        if settings.hideEmails, live?.identity != nil { return "Current account" }
-        return live?.identity?.title ?? "Not signed in"
+        if settings.hideEmails, live?.identity != nil { return L10n.tr("Current account") }
+        return live?.identity?.title ?? L10n.tr("Not signed in")
     }
 
     var currentSubtitle: String {
-        live?.identity?.subtitle ?? "Add an account to get started"
+        live?.identity?.subtitle ?? L10n.tr("Add an account to get started")
     }
 
     public var needsSave: Bool {
@@ -154,7 +155,7 @@ public final class AppModel {
               !Self.declinedAccountIDs.contains(identity.accountID)
         else { return }
         do {
-            let base = (try? switcher.suggestedName()) ?? "Account"
+            let base = (try? switcher.suggestedName()) ?? L10n.tr("Account")
             var name = base
             var suffix = 2
             while profiles.contains(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) {
@@ -164,9 +165,9 @@ public final class AppModel {
             let profile = try switcher.saveCurrent(name: name)
             self.live = try switcher.liveState()
             profiles = try switcher.profiles()
-            showSuccess("Saved \(profile.displayName) from the current Codex login")
+            showSuccess(L10n.tr("Saved %@ from the current Codex login", profile.displayName))
         } catch {
-            self.error = "Unable to save the current Codex login. \(error.localizedDescription)"
+            self.error = L10n.tr("Unable to save the current Codex login. %@", error.localizedDescription)
         }
     }
 
@@ -245,13 +246,13 @@ public final class AppModel {
     public func beginAdd() {
         guard !isBusy, !pendingNewLogin else { return }
         if isDemo {
-            showSuccess("Preview mode uses sample accounts. Open the app normally to sign in.")
+            showSuccess(L10n.tr("Preview mode uses sample accounts. Open the app normally to sign in."))
             return
         }
         clearFeedback()
         if live?.file != nil, live?.matchingProfileID == nil {
             beginSave()
-            error = "Save the current account before adding another one."
+            error = L10n.tr("Save the current account before adding another one.")
             return
         }
         startLogin()
@@ -273,20 +274,20 @@ public final class AppModel {
         guard awaitingLogin else { return }
         awaitingLogin = false
         isBusy = true
-        status = "Cancelling login…"
+        status = L10n.tr("Cancelling login…")
         let task = loginPollTask
         loginPollTask = nil
         task?.cancel()
         Task {
             await task?.value
-            await restoreAfterLogin(success: "Login cancelled", failure: nil)
+            await restoreAfterLogin(success: L10n.tr("Login cancelled"), failure: nil)
         }
     }
 
     func commitEditor() {
         let name = draftName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else {
-            error = "Enter a name for this account."
+            error = L10n.tr("Enter a name for this account.")
             return
         }
         // Saving by hand undoes an earlier "remove".
@@ -296,29 +297,29 @@ public final class AppModel {
 
         switch editor {
         case .save:
-            run("Saving account…") {
+            run(L10n.tr("Saving account…")) {
                 _ = try self.switcher.saveCurrent(name: name)
             } onSuccess: {
                 self.editor = nil
                 self.draftName = ""
-                self.showSuccess("Saved \(name)")
+                self.showSuccess(L10n.tr("Saved %@", name))
             }
         case .rename(let id):
-            run("Renaming account…") {
+            run(L10n.tr("Renaming account…")) {
                 _ = try self.switcher.rename(id, to: name)
             } onSuccess: {
                 self.editor = nil
                 self.draftName = ""
-                self.showSuccess("Renamed to \(name)")
+                self.showSuccess(L10n.tr("Renamed to %@", name))
             }
         case .add:
-            var completionMessage = "Account saved"
-            run("Saving account…") {
+            var completionMessage = L10n.tr("Account saved")
+            run(L10n.tr("Saving account…")) {
                 let before = Set(try self.switcher.profiles().map(\.id))
                 let profile = try await self.switcher.completeNewLogin(name: name)
                 completionMessage = before.contains(profile.id)
-                    ? "Already saved as \(profile.displayName)"
-                    : "Saved \(profile.displayName)"
+                    ? L10n.tr("Already saved as %@", profile.displayName)
+                    : L10n.tr("Saved %@", profile.displayName)
             } onSuccess: {
                 self.editor = nil
                 self.draftName = ""
@@ -334,11 +335,12 @@ public final class AppModel {
     public func switchTo(_ profile: Profile) {
         guard !pendingNewLogin, profile.id != live?.matchingProfileID else { return }
         let name = displayName(for: profile)
-        run("Switching to \(name)…") {
+        run(L10n.tr("Switching to %@…", name)) {
             try await self.switcher.switchTo(profile.id)
         } onSuccess: {
-            let suffix = self.settings.restartChatGPT ? "" : " Restart ChatGPT to apply."
-            self.showSuccess("Switched to \(name).\(suffix)")
+            self.showSuccess(self.settings.restartChatGPT
+                ? L10n.tr("Switched to %@.", name)
+                : L10n.tr("Switched to %@. Restart ChatGPT to apply.", name))
         }
     }
 
@@ -349,13 +351,13 @@ public final class AppModel {
         if profile.id == live?.matchingProfileID, let accountID = profile.identity?.accountID {
             Self.declinedAccountIDs.insert(accountID)
         }
-        run("Removing \(name)…") {
+        run(L10n.tr("Removing %@…", name)) {
             try self.switcher.delete(profile.id)
         } onSuccess: {
             self.profileUsage[profile.id] = nil
             self.settings.favoriteProfileIDs.remove(profile.id)
             self.updateSettings()
-            self.showSuccess("Removed \(name)")
+            self.showSuccess(L10n.tr("Removed %@", name))
         }
     }
 
@@ -366,7 +368,7 @@ public final class AppModel {
         } catch {
             settings = switcher.store.loadSettings()
             status = nil
-            self.error = "Unable to save settings. \(error.localizedDescription)"
+            self.error = L10n.tr("Unable to save settings. %@", error.localizedDescription)
         }
     }
 
@@ -461,18 +463,18 @@ public final class AppModel {
     }
 
     /// Shown when the active login's usage request is refused.
-    public static let signInAgainMessage = "Sign in again to refresh usage."
+    public static let signInAgainMessage = L10n.tr("Sign in again to refresh usage.")
 
     private func usageMessage(for error: Error) -> String {
         if let usageError = error as? UsageFetchError, usageError == .unauthorized {
             return Self.signInAgainMessage
         }
-        return "Unable to load usage. Try again."
+        return L10n.tr("Unable to load usage. Try again.")
     }
 
     private func startLogin() {
         guard CodexCLI.resolve() != nil else {
-            error = "Codex CLI was not found. Install ChatGPT or add codex to this app’s PATH."
+            error = L10n.tr("Codex CLI was not found. Install ChatGPT or add codex to this app’s PATH.")
             return
         }
 
@@ -480,7 +482,7 @@ public final class AppModel {
         pendingNewLogin = true
         awaitingLogin = true
         isBusy = true
-        status = "Finish signing in in Terminal."
+        status = L10n.tr("Finish signing in in Terminal.")
         editor = nil
         loginPollTask?.cancel()
         let pendingUsage = usageTask
@@ -499,7 +501,7 @@ public final class AppModel {
                 guard !Task.isCancelled else { return }
                 await self.restoreAfterLogin(
                     success: nil,
-                    failure: "Unable to start login. \(error.localizedDescription)"
+                    failure: L10n.tr("Unable to start login. %@", error.localizedDescription)
                 )
                 return
             }
@@ -523,7 +525,7 @@ public final class AppModel {
                 self.isBusy = false
                 self.status = nil
                 self.refresh()
-                self.draftName = (try? self.switcher.suggestedName()) ?? "Account"
+                self.draftName = (try? self.switcher.suggestedName()) ?? L10n.tr("Account")
                 self.editor = .add
                 return
             }
@@ -531,7 +533,7 @@ public final class AppModel {
             if !Task.isCancelled {
                 await self.restoreAfterLogin(
                     success: nil,
-                    failure: "Login timed out. Try adding the account again."
+                    failure: L10n.tr("Login timed out. Try adding the account again.")
                 )
             }
         }
@@ -539,9 +541,9 @@ public final class AppModel {
 
     private func cancelPendingLogin() {
         isBusy = true
-        status = "Restoring previous account…"
+        status = L10n.tr("Restoring previous account…")
         Task {
-            await restoreAfterLogin(success: "Login cancelled", failure: nil)
+            await restoreAfterLogin(success: L10n.tr("Login cancelled"), failure: nil)
         }
     }
 
@@ -561,7 +563,7 @@ public final class AppModel {
             }
         } catch {
             status = nil
-            self.error = "Unable to restore the previous account. \(error.localizedDescription)"
+            self.error = L10n.tr("Unable to restore the previous account. %@", error.localizedDescription)
         }
         previousProfileBeforeLogin = nil
         pendingNewLogin = false
@@ -575,10 +577,10 @@ public final class AppModel {
             .trimmingCharacters(in: .whitespacesAndNewlines)
         else { return nil }
         if value == "cancelled" {
-            return "Login was cancelled in Terminal."
+            return L10n.tr("Login was cancelled in Terminal.")
         }
         if value.hasPrefix("failed:") {
-            return "Login failed in Terminal. Try adding the account again."
+            return L10n.tr("Login failed in Terminal. Try adding the account again.")
         }
         return nil
     }
@@ -690,13 +692,13 @@ public final class AppModel {
             refresh()
             lastUsageCheck = Date()
         } catch {
-            self.error = "Unable to prepare preview: \(error.localizedDescription)"
+            self.error = L10n.tr("Unable to prepare preview: %@", error.localizedDescription)
         }
     }
 
     private static func openLoginTerminal(paths: CodexPaths) throws {
         guard let cli = CodexCLI.resolve() else {
-            throw SwitcherError.loginFailed("codex CLI not found")
+            throw SwitcherError.loginFailed(L10n.tr("codex CLI not found"))
         }
         try SecureFile.ensureDirectory(paths.loginScript.deletingLastPathComponent())
         let body = cli.terminalLoginScript(paths: paths)
@@ -711,7 +713,7 @@ public final class AppModel {
         try process.run()
         process.waitUntilExit()
         if process.terminationStatus != 0 {
-            throw SwitcherError.loginFailed("could not open Terminal")
+            throw SwitcherError.loginFailed(L10n.tr("could not open Terminal"))
         }
     }
 

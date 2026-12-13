@@ -1,3 +1,4 @@
+import AgentLocalization
 import Foundation
 import AgentUI
 import UsageCostCore
@@ -56,11 +57,9 @@ final class CostModel: ObservableObject {
     }
 
     var note: String {
-        var text = "Estimated at API list prices from local Claude Code and Codex session logs. "
-            + "Claude Desktop chats keep no local token log, so they aren't counted; on a subscription "
-            + "this is the value of what you used, not a bill."
+        var text = L10n.tr("Estimated at API list prices from local Claude Code and Codex session logs. Claude Desktop chats keep no local token log, so they aren't counted; on a subscription this is the value of what you used, not a bill.")
         if let unpriced = summary?.unpricedModels, !unpriced.isEmpty {
-            text += "\n\nNo price yet (left out): " + unpriced.sorted().joined(separator: ", ")
+            text += "\n\n" + L10n.tr("No price yet (left out): %@", unpriced.sorted().joined(separator: ", "))
         }
         return text
     }

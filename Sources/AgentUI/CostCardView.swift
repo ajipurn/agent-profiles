@@ -1,3 +1,4 @@
+import AgentLocalization
 import SwiftUI
 
 /// One provider's share of a period's estimated spend.
@@ -86,7 +87,7 @@ public struct CostCardView: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 6) {
-                Text("Cost")
+                Text(L10n.tr("Cost"))
                     .font(.system(size: 13, weight: .semibold))
                 Image(systemName: "info.circle")
                     .font(.system(size: 11))
@@ -105,7 +106,7 @@ public struct CostCardView: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .help(showsHistory ? "Hide daily history" : "Show daily history and top models")
+                    .help(showsHistory ? L10n.tr("Hide daily history") : L10n.tr("Show daily history and top models"))
                 }
             }
             HStack(spacing: 16) {
@@ -130,10 +131,11 @@ public struct CostCardView: View {
         return VStack(alignment: .leading, spacing: 8) {
             Divider().opacity(0.6)
             HStack(alignment: .firstTextBaseline) {
-                Text(hovered.map { $0.date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()) } ?? "Last 30 days")
+                Text(hovered.map { $0.date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().locale(L10n.locale)) } ?? L10n.tr("Last 30 days"))
                     .font(.system(size: 11, weight: .semibold))
                 Spacer()
                 Text(CostFormat.dollars(hovered?.total ?? days.reduce(0) { $0 + $1.total }))
+                    .environment(\.layoutDirection, .leftToRight)
                     .font(.system(size: 11, weight: .semibold))
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
@@ -160,11 +162,12 @@ public struct CostCardView: View {
                 }
             }
             .frame(height: 46)
+            .environment(\.layoutDirection, .leftToRight)
             .animation(.easeOut(duration: 0.12), value: hoveredDay)
             let models = hovered?.models ?? selected?.models ?? []
             if !models.isEmpty {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(hovered == nil ? "Top models · \(selected?.title ?? "")" : "Top models")
+                    Text(hovered == nil ? L10n.tr("Top models · %@", L10n.tr(selected?.title ?? "")) : L10n.tr("Top models"))
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(.secondary)
                     ForEach(models.prefix(4)) { line in
@@ -180,6 +183,7 @@ public struct CostCardView: View {
                                 .foregroundStyle(.tertiary)
                                 .monospacedDigit()
                             Text(CostFormat.dollars(line.dollars))
+                                .environment(\.layoutDirection, .leftToRight)
                                 .font(.system(size: 11, weight: .medium))
                                 .monospacedDigit()
                                 .frame(minWidth: 48, alignment: .trailing)
@@ -197,7 +201,7 @@ public struct CostCardView: View {
                 Button {
                     selectedTitle = period.title
                 } label: {
-                    Text(period.title)
+                    Text(L10n.tr(period.title))
                         .font(.system(size: 11, weight: isSelected ? .semibold : .medium))
                         .foregroundStyle(isSelected ? Color.primary : Color.secondary)
                         .padding(.horizontal, 8)
@@ -229,12 +233,13 @@ public struct CostCardView: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(slice.style.name)
                             .font(.system(size: 12.5, weight: .medium))
-                        Text(CostFormat.tokens(slice.tokens) + " tokens")
+                        Text(L10n.tr("%@ tokens", CostFormat.tokens(slice.tokens)))
                             .font(.system(size: 10.5))
                             .foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 6)
                     Text(CostFormat.dollars(slice.dollars))
+                        .environment(\.layoutDirection, .leftToRight)
                         .font(.system(size: 12.5, weight: .medium))
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
@@ -269,9 +274,10 @@ private struct CostRing: View {
                     ProgressView().controlSize(.small)
                 } else {
                     Text(CostFormat.compactDollars(total))
+                        .environment(\.layoutDirection, .leftToRight)
                         .font(.system(size: 16, weight: .semibold))
                         .monospacedDigit()
-                    Text("est.")
+                    Text(L10n.tr("est."))
                         .font(.system(size: 10))
                         .foregroundStyle(.secondary)
                 }

@@ -1,3 +1,4 @@
+import AgentLocalization
 import AppKit
 import Combine
 import ClaudeProfilesCore
@@ -143,10 +144,10 @@ final class AppState: ObservableObject {
         do {
             try manager.migrate(name: name)
         } catch {
-            Notifier.post("Setup failed", error.localizedDescription)
+            Notifier.post(L10n.tr("Setup failed"), error.localizedDescription)
             return false
         }
-        Notifier.post("Claude profiles set up", "Your current Claude login is saved as “\(name)”.")
+        Notifier.post(L10n.tr("Claude profiles set up"), L10n.tr("Your current Claude login is saved as “%@”.", name))
         refresh()
         return true
     }
@@ -249,8 +250,8 @@ final class AppState: ObservableObject {
 
     func setUpProfiles() {
         guard let name = promptForProfileName(
-            title: "Set up profiles",
-            message: "Name for the currently logged-in Claude account.",
+            title: L10n.tr("Set up profiles"),
+            message: L10n.tr("Name for the currently logged-in Claude account."),
             defaultValue: "main"
         ) else { return }
         run {
@@ -258,9 +259,9 @@ final class AppState: ObservableObject {
             do {
                 try self.manager.migrate(name: name)
                 self.claude.relaunch()
-                Notifier.post("Profiles enabled", "Current account saved as “\(name)”.")
+                Notifier.post(L10n.tr("Profiles enabled"), L10n.tr("Current account saved as “%@”.", name))
             } catch {
-                Notifier.post("Setup failed", error.localizedDescription)
+                Notifier.post(L10n.tr("Setup failed"), error.localizedDescription)
             }
         }
     }
@@ -281,9 +282,9 @@ final class AppState: ObservableObject {
                     try self.manager.createProfile(name: name) // CLI-only name used for Desktop — dir on demand
                 }
                 try self.manager.switchTo(name: name)
-                Notifier.post("Switched to \(name)")
+                Notifier.post(L10n.tr("Switched to %@", name))
             } catch {
-                Notifier.post("Switch failed", error.localizedDescription)
+                Notifier.post(L10n.tr("Switch failed"), error.localizedDescription)
             }
             // After the switch, so the merge hands the master to the new active
             // profile (its <account>/<org> becomes the real pile, not a symlink).
@@ -308,22 +309,19 @@ final class AppState: ObservableObject {
     private func askThirdPartyOwner() -> ThirdPartyOwnerChoice? {
         let candidates = manager.ordered(profiles.filter { !manager.hasThirdPartySetup(profile: $0) })
         let alert = NSAlert()
-        alert.messageText = "Which profile is the third-party setup for?"
-        alert.informativeText = "Claude has a third-party provider setup (such as Microsoft Foundry) "
-            + "from before Agent Profiles kept it per profile, so every profile has been starting on it. "
-            + "The profile you choose keeps it; the others start with their claude.ai sign-in. "
-            + "Set Aside keeps it out of every profile (it is saved in Claude-Profiles/_third-party/_set-aside)."
+        alert.messageText = L10n.tr("Which profile is the third-party setup for?")
+        alert.informativeText = L10n.tr("Claude has a third-party provider setup (such as Microsoft Foundry) from before Agent Profiles kept it per profile, so every profile has been starting on it. The profile you choose keeps it; the others start with their claude.ai sign-in. Set Aside keeps it out of every profile (it is saved in Claude-Profiles/_third-party/_set-aside).")
         var popup: NSPopUpButton?
         if !candidates.isEmpty {
             let menu = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 240, height: 26), pullsDown: false)
             menu.addItems(withTitles: candidates)
             if let active = activeProfile, candidates.contains(active) { menu.selectItem(withTitle: active) }
             alert.accessoryView = menu
-            alert.addButton(withTitle: "Keep in This Profile")
+            alert.addButton(withTitle: L10n.tr("Keep in This Profile"))
             popup = menu
         }
-        alert.addButton(withTitle: "Set Aside")
-        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: L10n.tr("Set Aside"))
+        alert.addButton(withTitle: L10n.tr("Cancel"))
         NSApp.activate(ignoringOtherApps: true)
         let response = alert.runModal()
         let buttons: [NSApplication.ModalResponse] = [.alertFirstButtonReturn, .alertSecondButtonReturn, .alertThirdButtonReturn]
@@ -340,10 +338,10 @@ final class AppState: ObservableObject {
         switch choice {
         case .profile(let name):
             try manager.claimThirdParty(for: name)
-            Notifier.post("Third-party setup kept in “\(name)”", "Other profiles start with their claude.ai sign-in.")
+            Notifier.post(L10n.tr("Third-party setup kept in “%@”", name), L10n.tr("Other profiles start with their claude.ai sign-in."))
         case .setAside:
             let saved = try manager.claimThirdParty(for: nil)
-            Notifier.post("Third-party setup set aside", saved.map { "Saved in \($0.path)" } ?? "")
+            Notifier.post(L10n.tr("Third-party setup set aside"), saved.map { L10n.tr("Saved in %@", $0.path) } ?? "")
         }
     }
 
@@ -353,13 +351,14 @@ final class AppState: ObservableObject {
         guard !isSwitching else { return }
         let active = manager.activeProfile() == name
         let alert = NSAlert()
-        alert.messageText = "Remove the third-party setup from “\(name)”?"
-        alert.informativeText = "“\(name)” will start Claude with its claude.ai sign-in again. "
-            + "The setup is moved to Claude-Profiles/_third-party/_set-aside, not deleted. "
-            + (sharedHistoryEnabled ? "Its sessions stay in the shared history. " : "Its sessions go with it. ")
-            + (active ? "Claude restarts." : "")
-        alert.addButton(withTitle: "Remove")
-        alert.addButton(withTitle: "Cancel")
+        alert.messageText = L10n.tr("Remove the third-party setup from “%@”?", name)
+        alert.informativeText = [
+            L10n.tr("“%@” will start Claude with its claude.ai sign-in again. The setup is moved to Claude-Profiles/_third-party/_set-aside, not deleted.", name),
+            sharedHistoryEnabled ? L10n.tr("Its sessions stay in the shared history.") : L10n.tr("Its sessions go with it."),
+            active ? L10n.tr("Claude restarts.") : ""
+        ].filter { !$0.isEmpty }.joined(separator: " ")
+        alert.addButton(withTitle: L10n.tr("Remove"))
+        alert.addButton(withTitle: L10n.tr("Cancel"))
         NSApp.activate(ignoringOtherApps: true)
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         run {
@@ -369,9 +368,9 @@ final class AppState: ObservableObject {
             }
             do {
                 let saved = try self.manager.removeThirdPartySetup(of: name)
-                Notifier.post("“\(name)” uses its claude.ai sign-in", saved.map { "Setup saved in \($0.path)" } ?? "")
+                Notifier.post(L10n.tr("“%@” uses its claude.ai sign-in", name), saved.map { L10n.tr("Setup saved in %@", $0.path) } ?? "")
             } catch {
-                Notifier.post("Remove failed", error.localizedDescription)
+                Notifier.post(L10n.tr("Remove failed"), error.localizedDescription)
             }
             if active {
                 self.relinkSharedHistoryIfEnabled() // the profile's own account is live again
@@ -426,24 +425,21 @@ final class AppState: ObservableObject {
         } else if firstLogin {
             Task { @MainActor [weak self] in self?.offerHistoryRestart(name) }
         } else {
-            Notifier.post("Session history linked",
-                          "Quit and reopen Claude once to see the combined list.")
+            Notifier.post(L10n.tr("Session history linked"),
+                          L10n.tr("Quit and reopen Claude once to see the combined list."))
         }
     }
 
     private func offerSaveFixRestart(_ name: String) {
         let alert = NSAlert()
-        alert.messageText = "Claude can’t save new sessions"
-        alert.informativeText = "“\(name)” is running under an organization whose session folder is "
-            + "still a link to the shared history, and Claude refuses to save there. Restart Claude "
-            + "to move the shared history into it. Sessions started since Claude switched organization "
-            + "were not saved; their transcripts stay in ~/.claude/projects (claude --resume)."
-        alert.addButton(withTitle: "Restart Claude")
-        alert.addButton(withTitle: "Later")
+        alert.messageText = L10n.tr("Claude can’t save new sessions")
+        alert.informativeText = L10n.tr("“%@” is running under an organization whose session folder is still a link to the shared history, and Claude refuses to save there. Restart Claude to move the shared history into it. Sessions started since Claude switched organization were not saved; their transcripts stay in ~/.claude/projects (claude --resume).", name)
+        alert.addButton(withTitle: L10n.tr("Restart Claude"))
+        alert.addButton(withTitle: L10n.tr("Later"))
         NSApp.activate(ignoringOtherApps: true)
         guard alert.runModal() == .alertFirstButtonReturn else {
-            Notifier.post("New sessions are not being saved",
-                          "Quit and reopen Claude to fix it.")
+            Notifier.post(L10n.tr("New sessions are not being saved"),
+                          L10n.tr("Quit and reopen Claude to fix it."))
             return
         }
         restartClaudeRelinking()
@@ -461,15 +457,14 @@ final class AppState: ObservableObject {
 
     private func offerHistoryRestart(_ name: String) {
         let alert = NSAlert()
-        alert.messageText = "Load the shared history?"
-        alert.informativeText = "“\(name)” just logged in. Claude loads its sidebar at startup, "
-            + "so one quick restart is needed to show the combined session list."
-        alert.addButton(withTitle: "Restart Claude")
-        alert.addButton(withTitle: "Later")
+        alert.messageText = L10n.tr("Load the shared history?")
+        alert.informativeText = L10n.tr("“%@” just logged in. Claude loads its sidebar at startup, so one quick restart is needed to show the combined session list.", name)
+        alert.addButton(withTitle: L10n.tr("Restart Claude"))
+        alert.addButton(withTitle: L10n.tr("Later"))
         NSApp.activate(ignoringOtherApps: true)
         guard alert.runModal() == .alertFirstButtonReturn else {
-            Notifier.post("Session history linked",
-                          "Quit and reopen Claude whenever you like to see the combined list.")
+            Notifier.post(L10n.tr("Session history linked"),
+                          L10n.tr("Quit and reopen Claude whenever you like to see the combined list."))
             return
         }
         restartClaudeRelinking()
@@ -479,18 +474,18 @@ final class AppState: ObservableObject {
     /// The login happens on the first switch to it.
     func newProfile() {
         guard let name = promptForProfileName(
-            title: "New profile",
-            message: "Name for the new account profile.",
+            title: L10n.tr("New profile"),
+            message: L10n.tr("Name for the new account profile."),
             defaultValue: "",
             existing: allProfiles
         ) else { return }
         do {
             try manager.createProfile(name: name)
             try? manager.saveOrder(manager.savedOrder().filter { $0 != name } + [name])
-            Notifier.post("Profile “\(name)” created",
-                          "Use it for Desktop or CLI whenever you're ready — each logs in once, then never again.")
+            Notifier.post(L10n.tr("Profile “%@” created", name),
+                          L10n.tr("Use it for Desktop or CLI whenever you're ready — each logs in once, then never again."))
         } catch {
-            Notifier.post("Could not create profile", error.localizedDescription)
+            Notifier.post(L10n.tr("Could not create profile"), error.localizedDescription)
         }
         refresh()
     }
@@ -506,8 +501,8 @@ final class AppState: ObservableObject {
     /// so the user is warned that it will be logged out.
     func renameProfile(_ name: String) {
         guard let newName = promptForProfileName(
-            title: "Rename profile",
-            message: "New name for “\(name)”.",
+            title: L10n.tr("Rename profile"),
+            message: L10n.tr("New name for “%@”.", name),
             defaultValue: name,
             existing: allProfiles,
             allowing: name
@@ -517,19 +512,18 @@ final class AppState: ObservableObject {
         if hasCLI {
             let alert = NSAlert()
             alert.alertStyle = .warning
-            alert.messageText = "Rename logs the CLI side out"
-            alert.informativeText = "Claude Code ties this profile's terminal login to its folder path. "
-                + "After renaming, the next `claude` run asks you to log in once again. "
-                + (hasDesktop ? "The Desktop login is kept." : "")
-            alert.addButton(withTitle: "Rename")
-            alert.addButton(withTitle: "Cancel")
+            alert.messageText = L10n.tr("Rename logs the CLI side out")
+            alert.informativeText = L10n.tr("Claude Code ties this profile's terminal login to its folder path. After renaming, the next `claude` run asks you to log in once again.")
+                + (hasDesktop ? " " + L10n.tr("The Desktop login is kept.") : "")
+            alert.addButton(withTitle: L10n.tr("Rename"))
+            alert.addButton(withTitle: L10n.tr("Cancel"))
             NSApp.activate(ignoringOtherApps: true)
             guard alert.runModal() == .alertFirstButtonReturn else { return }
         }
         let renameCLI = { @MainActor in
             guard hasCLI else { return }
             do { try self.cli.renameProfile(name, to: newName) }
-            catch { Notifier.post("CLI rename failed", error.localizedDescription) }
+            catch { Notifier.post(L10n.tr("CLI rename failed"), error.localizedDescription) }
         }
         if hasDesktop, manager.activeProfile() == name {
             // Active Desktop profile: the symlink must be repointed, so Claude has to quit.
@@ -539,9 +533,9 @@ final class AppState: ObservableObject {
                     try self.manager.renameProfile(name, to: newName)
                     renameCLI()
                     try? self.manager.saveOrder(self.manager.savedOrder().map { $0 == name ? newName : $0 })
-                    Notifier.post("Renamed to “\(newName)”")
+                    Notifier.post(L10n.tr("Renamed to “%@”", newName))
                 } catch {
-                    Notifier.post("Rename failed", error.localizedDescription)
+                    Notifier.post(L10n.tr("Rename failed"), error.localizedDescription)
                 }
                 self.claude.relaunch()
             }
@@ -550,9 +544,9 @@ final class AppState: ObservableObject {
                 if hasDesktop { try manager.renameProfile(name, to: newName) }
                 renameCLI()
                 try? manager.saveOrder(manager.savedOrder().map { $0 == name ? newName : $0 })
-                Notifier.post("Renamed to “\(newName)”")
+                Notifier.post(L10n.tr("Renamed to “%@”", newName))
             } catch {
-                Notifier.post("Rename failed", error.localizedDescription)
+                Notifier.post(L10n.tr("Rename failed"), error.localizedDescription)
             }
             refresh()
         }
@@ -565,22 +559,22 @@ final class AppState: ObservableObject {
         let hasCLI = cliCreated.contains(name)
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "Delete profile “\(name)”?"
-        var info = "This logs the account out by deleting its data. You would need to log in again next time. "
+        alert.messageText = L10n.tr("Delete profile “%@”?", name)
+        var info = L10n.tr("This logs the account out by deleting its data. You would need to log in again next time.")
         if hasDesktop {
             if manager.activeProfile() == name {
-                info += "Claude will be closed before deletion and stay closed afterwards. "
+                info += " " + L10n.tr("Claude will be closed before deletion and stay closed afterwards.")
             }
-            info += sharedHistoryEnabled
-                ? "The shared session history is kept. "
-                : "Its session history is deleted with it. "
+            info += " " + (sharedHistoryEnabled
+                ? L10n.tr("The shared session history is kept.")
+                : L10n.tr("Its session history is deleted with it."))
         }
         if hasCLI {
-            info += "Its CLI login token stays in your Keychain until you remove it yourself (Keychain Access)."
+            info += " " + L10n.tr("Its CLI login token stays in your Keychain until you remove it yourself (Keychain Access).")
         }
         alert.informativeText = info
-        alert.addButton(withTitle: "Delete")
-        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: L10n.tr("Delete"))
+        alert.addButton(withTitle: L10n.tr("Cancel"))
         NSApp.activate(ignoringOtherApps: true)
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         run {
@@ -591,19 +585,19 @@ final class AppState: ObservableObject {
                 if hasDesktop { try self.manager.deleteProfile(name: name) }
                 if hasCLI { try self.cli.deleteProfile(name: name) }
                 try? self.manager.saveOrder(self.manager.savedOrder().filter { $0 != name })
-                Notifier.post("Profile “\(name)” deleted")
+                Notifier.post(L10n.tr("Profile “%@” deleted", name))
             } catch {
-                Notifier.post("Delete failed", error.localizedDescription)
+                Notifier.post(L10n.tr("Delete failed"), error.localizedDescription)
             }
         }
     }
 
     func enableSharedHistory() {
         let alert = NSAlert()
-        alert.messageText = "Share session history across profiles?"
-        alert.informativeText = "This merges all profiles' session history into one shared list. A timestamped backup is created in your home folder first."
-        alert.addButton(withTitle: "Merge & Share")
-        alert.addButton(withTitle: "Cancel")
+        alert.messageText = L10n.tr("Share session history across profiles?")
+        alert.informativeText = L10n.tr("This merges all profiles' session history into one shared list. A timestamped backup is created in your home folder first.")
+        alert.addButton(withTitle: L10n.tr("Merge & Share"))
+        alert.addButton(withTitle: L10n.tr("Cancel"))
         NSApp.activate(ignoringOtherApps: true)
         // refresh() on cancel snaps the Settings toggle back to reality.
         guard alert.runModal() == .alertFirstButtonReturn else { refresh(); return }
@@ -612,11 +606,11 @@ final class AppState: ObservableObject {
             do {
                 let backup = try self.manager.enableSharedHistory(promoteActive: true)
                 self.claude.relaunch()
-                Notifier.post("Shared history enabled",
-                              backup.map { "Backup: \($0.path)" } ?? "Was already enabled.")
+                Notifier.post(L10n.tr("Shared history enabled"),
+                              backup.map { L10n.tr("Backup: %@", $0.path) } ?? L10n.tr("Was already enabled."))
             } catch {
                 self.claude.relaunch()
-                Notifier.post("Sharing failed", error.localizedDescription)
+                Notifier.post(L10n.tr("Sharing failed"), error.localizedDescription)
             }
         }
     }
@@ -625,11 +619,10 @@ final class AppState: ObservableObject {
     /// history, new sessions stay per-profile. Needs Claude down, like enable.
     func disableSharedHistory() {
         let alert = NSAlert()
-        alert.messageText = "Stop sharing session history?"
-        alert.informativeText = "Every profile keeps its own copy of the combined history — nothing is lost, "
-            + "but the copies grow independently from now on. Claude will restart."
-        alert.addButton(withTitle: "Stop Sharing")
-        alert.addButton(withTitle: "Cancel")
+        alert.messageText = L10n.tr("Stop sharing session history?")
+        alert.informativeText = L10n.tr("Every profile keeps its own copy of the combined history — nothing is lost, but the copies grow independently from now on. Claude will restart.")
+        alert.addButton(withTitle: L10n.tr("Stop Sharing"))
+        alert.addButton(withTitle: L10n.tr("Cancel"))
         NSApp.activate(ignoringOtherApps: true)
         guard alert.runModal() == .alertFirstButtonReturn else { refresh(); return }
         run {
@@ -637,10 +630,10 @@ final class AppState: ObservableObject {
             do {
                 try self.manager.disableSharedHistory()
                 self.claude.relaunch()
-                Notifier.post("Shared history disabled", "Each profile now has its own copy.")
+                Notifier.post(L10n.tr("Shared history disabled"), L10n.tr("Each profile now has its own copy."))
             } catch {
                 self.claude.relaunch()
-                Notifier.post("Disabling failed", error.localizedDescription)
+                Notifier.post(L10n.tr("Disabling failed"), error.localizedDescription)
             }
         }
     }
@@ -654,35 +647,31 @@ final class AppState: ObservableObject {
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
         panel.directoryURL = manager.home
-        panel.prompt = "Restore"
-        panel.message = "Pick a claude-session-backup-… folder (created when you turned sharing on)."
+        panel.prompt = L10n.tr("Restore")
+        panel.message = L10n.tr("Pick a claude-session-backup-… folder (created when you turned sharing on).")
         NSApp.activate(ignoringOtherApps: true)
         guard panel.runModal() == .OK, let dir = panel.url else { return }
 
         let alert = NSAlert()
-        alert.messageText = "Restore per-account history from this backup?"
-        alert.informativeText = "Every profile is reset to its own sessions from “\(dir.lastPathComponent)”. "
-            + "Your current session list is archived to your home folder first — nothing is deleted. "
-            + "Sessions created while sharing was on can't be traced to an account, so they are archived, "
-            + "not restored. Claude will restart."
-        alert.addButton(withTitle: "Restore")
-        alert.addButton(withTitle: "Cancel")
+        alert.messageText = L10n.tr("Restore per-account history from this backup?")
+        alert.informativeText = L10n.tr("Every profile is reset to its own sessions from “%@”. Your current session list is archived to your home folder first — nothing is deleted. Sessions created while sharing was on can't be traced to an account, so they are archived, not restored. Claude will restart.", dir.lastPathComponent)
+        alert.addButton(withTitle: L10n.tr("Restore"))
+        alert.addButton(withTitle: L10n.tr("Cancel"))
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         run {
             guard await self.claude.quit() else { return self.abortQuitFailed() }
             do {
                 let result = try self.manager.restoreFromBackup(dir)
                 self.claude.relaunch()
-                var body = result.sharedArchive.map { "Shared pile archived to \($0.lastPathComponent)." }
-                    ?? "Each profile restored to its own sessions."
+                var body = result.sharedArchive.map { L10n.tr("Shared pile archived to %@.", $0.lastPathComponent) }
+                    ?? L10n.tr("Each profile restored to its own sessions.")
                 if !result.renamed.isEmpty {
-                    body += " Renamed profiles matched by account: "
-                        + result.renamed.sorted { $0.key < $1.key }.map { "\($0.value) → \($0.key)" }.joined(separator: ", ") + "."
+                    body += " " + L10n.tr("Renamed profiles matched by account: %@.", result.renamed.sorted { $0.key < $1.key }.map { "\($0.value) → \($0.key)" }.joined(separator: ", "))
                 }
-                Notifier.post("History restored", body)
+                Notifier.post(L10n.tr("History restored"), body)
             } catch {
                 self.claude.relaunch()
-                Notifier.post("Restore failed", error.localizedDescription)
+                Notifier.post(L10n.tr("Restore failed"), error.localizedDescription)
             }
         }
     }
@@ -691,7 +680,7 @@ final class AppState: ObservableObject {
     /// and it is UI-only (nothing is deleted either way).
     func setDefaultRowHidden(_ hidden: Bool) {
         do { try cli.setDefaultHidden(hidden) }
-        catch { Notifier.post("Could not update", error.localizedDescription) }
+        catch { Notifier.post(L10n.tr("Could not update"), error.localizedDescription) }
         refresh()
     }
 
@@ -711,12 +700,12 @@ final class AppState: ObservableObject {
                 firstTime = true
             }
             try cli.setActive(name)
-            Notifier.post("CLI: \(name ?? "Default") selected",
+            Notifier.post(L10n.tr("CLI: %@ selected", name ?? L10n.tr("Default")),
                           firstTime
-                          ? "Run claude in a new terminal — it asks you to log in once."
-                          : "Applies to claude commands you start from now on.")
+                          ? L10n.tr("Run claude in a new terminal — it asks you to log in once.")
+                          : L10n.tr("Applies to claude commands you start from now on."))
         } catch {
-            Notifier.post("CLI switch failed", error.localizedDescription)
+            Notifier.post(L10n.tr("CLI switch failed"), error.localizedDescription)
         }
         refresh()
     }
@@ -725,7 +714,7 @@ final class AppState: ObservableObject {
         do {
             try cli.installShim()
         } catch {
-            Notifier.post("CLI setup failed", error.localizedDescription)
+            Notifier.post(L10n.tr("CLI setup failed"), error.localizedDescription)
             return
         }
         refresh()
@@ -736,17 +725,18 @@ final class AppState: ObservableObject {
     /// nothing is deleted, and the row can come back from the ? dialog.
     func hideDefaultRow() {
         let alert = NSAlert()
-        alert.messageText = "Hide the Default profile?"
-        alert.informativeText = "Default is your original ~/.claude account — the one claude used before profiles, "
-            + "with all its settings and plugins. Hiding only removes this row; nothing is deleted"
-            + (activeCLIProfile == nil ? ", and terminal commands keep using it until you pick another profile" : "")
-            + ". Bring it back anytime via the ? button."
-        alert.addButton(withTitle: "Hide")
-        alert.addButton(withTitle: "Cancel")
+        alert.messageText = L10n.tr("Hide the Default profile?")
+        alert.informativeText = [
+            L10n.tr("Default is your original ~/.claude account — the one claude used before profiles, with all its settings and plugins. Hiding only removes this row; nothing is deleted."),
+            activeCLIProfile == nil ? L10n.tr("Terminal commands keep using it until you pick another profile.") : "",
+            L10n.tr("Bring it back anytime via the ? button.")
+        ].filter { !$0.isEmpty }.joined(separator: " ")
+        alert.addButton(withTitle: L10n.tr("Hide"))
+        alert.addButton(withTitle: L10n.tr("Cancel"))
         NSApp.activate(ignoringOtherApps: true)
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         do { try cli.setDefaultHidden(true) }
-        catch { Notifier.post("Could not hide Default", error.localizedDescription) }
+        catch { Notifier.post(L10n.tr("Could not hide Default"), error.localizedDescription) }
         refresh()
     }
 
@@ -754,15 +744,12 @@ final class AppState: ObservableObject {
     /// ~/.zshrc line. Editing the user's shell config is not this app's place.
     func showCLIPathHelp(firstTime: Bool = false) {
         let alert = NSAlert()
-        alert.messageText = firstTime ? "One last step" : "CLI profiles — terminal setup"
-        alert.informativeText = "Add this line to the end of ~/.zshrc, then open a new terminal:\n\n"
-            + CLIProfileManager.pathLine + "\n\n"
-            + "After that, every `claude` command uses whichever profile is selected here. "
-            + "Your own aliases and CLAUDE_CONFIG_DIR always take priority."
-        alert.addButton(withTitle: "Copy Line")
-        alert.addButton(withTitle: "Done")
+        alert.messageText = firstTime ? L10n.tr("One last step") : L10n.tr("CLI profiles — terminal setup")
+        alert.informativeText = L10n.tr("Add this line to the end of ~/.zshrc, then open a new terminal:\n\n%@\n\nAfter that, every `claude` command uses whichever profile is selected here. Your own aliases and CLAUDE_CONFIG_DIR always take priority.", CLIProfileManager.pathLine)
+        alert.addButton(withTitle: L10n.tr("Copy Line"))
+        alert.addButton(withTitle: L10n.tr("Done"))
         if cliDefaultHidden {
-            alert.addButton(withTitle: "Show Default Row")
+            alert.addButton(withTitle: L10n.tr("Show Default Row"))
         }
         NSApp.activate(ignoringOtherApps: true)
         switch alert.runModal() {
@@ -798,11 +785,11 @@ final class AppState: ObservableObject {
         // promoteActive: hand the master pile to whoever is live now, so Claude
         // reads/writes a real directory instead of a symlink it could shadow.
         do { try manager.enableSharedHistory(promoteActive: true) }
-        catch { Notifier.post("Session re-link failed", error.localizedDescription) }
+        catch { Notifier.post(L10n.tr("Session re-link failed"), error.localizedDescription) }
     }
 
     private func abortQuitFailed() {
-        Notifier.post("Aborted", "Claude did not quit in time; nothing was changed.")
+        Notifier.post(L10n.tr("Aborted"), L10n.tr("Claude did not quit in time; nothing was changed."))
     }
 
     /// nil on cancel, empty/invalid name, or collision — caller does nothing (no partial state).
@@ -814,16 +801,18 @@ final class AppState: ObservableObject {
         alert.informativeText = message
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
         field.stringValue = defaultValue
-        field.placeholderString = "letters, digits, - and _"
+        field.baseWritingDirection = .leftToRight
+        field.alignment = .left
+        field.placeholderString = L10n.tr("letters, digits, - and _")
         alert.accessoryView = field
-        alert.addButton(withTitle: "OK")
-        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: L10n.tr("OK"))
+        alert.addButton(withTitle: L10n.tr("Cancel"))
         NSApp.activate(ignoringOtherApps: true)
         alert.window.initialFirstResponder = field
         guard alert.runModal() == .alertFirstButtonReturn,
               let name = ProfileManager.sanitize(field.stringValue) else { return nil }
         guard !(existing ?? profiles).contains(name) || name == allowing else {
-            Notifier.post("Profile “\(name)” already exists")
+            Notifier.post(L10n.tr("Profile “%@” already exists", name))
             return nil
         }
         return name

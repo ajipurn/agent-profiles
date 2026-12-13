@@ -1,4 +1,5 @@
 import SwiftUI
+import AgentLocalization
 import AgentUI
 import ClaudeProfilesCore
 
@@ -23,14 +24,14 @@ struct ClaudeSettingsView: View {
             }
             if !state.claudeAppFound {
                 Section {
-                    Label("Claude.app not found in /Applications or ~/Applications.",
+                    Label(L10n.tr("Claude.app not found in /Applications or ~/Applications."),
                           systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)
                 }
             }
             if state.brokenLink {
                 Section {
-                    Label("The Claude folder link is broken. Switching to any profile repairs it.",
+                    Label(L10n.tr("The Claude folder link is broken. Switching to any profile repairs it."),
                           systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(.red)
                 }
@@ -53,21 +54,21 @@ struct ClaudeSettingsView: View {
 
     /// "3 profiles · Desktop: Work · Claude Code: Personal".
     private var headerSubtitle: String {
-        guard state.mode == .ready else { return "Not set up yet" }
+        guard state.mode == .ready else { return L10n.tr("Not set up yet") }
         let count = state.allProfiles.count
-        var parts = [count == 1 ? "1 profile" : "\(count) profiles"]
-        if let active = state.activeProfile { parts.append("Desktop: \(active)") }
-        if state.cliSetUp { parts.append("Claude Code: \(state.activeCLIProfile ?? "Default")") }
+        var parts = [count == 1 ? L10n.tr("1 profile") : L10n.tr("%d profiles", count)]
+        if let active = state.activeProfile { parts.append(L10n.tr("Desktop: %@", active)) }
+        if state.cliSetUp { parts.append(L10n.tr("Claude Code: %@", state.activeCLIProfile ?? L10n.tr("Default"))) }
         return parts.joined(separator: " · ")
     }
 
     private var setup: some View {
-        Section("Get Started") {
-            Text("Setting up creates your first Desktop profile and saves your current Claude login, if any. Claude restarts once.")
+        Section(L10n.tr("Get Started")) {
+            Text(L10n.tr("Setting up creates your first Desktop profile and saves your current Claude login, if any. Claude restarts once."))
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
                 Spacer()
-                Button("Set Up Profiles…") { state.setUpProfiles() }
+                Button(L10n.tr("Set Up Profiles…")) { state.setUpProfiles() }
                     .disabled(!state.claudeAppFound)
             }
         }
@@ -76,21 +77,21 @@ struct ClaudeSettingsView: View {
     private var profiles: some View {
         Section {
             if state.allProfiles.isEmpty {
-                Text("No saved Claude profiles.")
+                Text(L10n.tr("No saved Claude profiles."))
                     .foregroundStyle(.secondary)
             }
             ForEach(Array(state.allProfiles.enumerated()), id: \.element) { index, name in
                 row(name, index: index)
             }
         } header: {
-            Text("Profiles")
+            Text(L10n.tr("Profiles"))
         } footer: {
             HStack {
-                Text("Switching the Desktop profile restarts Claude. ⌘⌥1…9 switches from anywhere.")
+                Text(L10n.tr("Switching the Desktop profile restarts Claude. ⌘⌥1…9 switches from anywhere."))
                     .foregroundStyle(.secondary)
                 Spacer()
-                Button("Show in Finder") { state.revealProfilesFolder() }
-                Button("New Profile…") { state.newProfile() }
+                Button(L10n.tr("Show in Finder")) { state.revealProfilesFolder() }
+                Button(L10n.tr("New Profile…")) { state.newProfile() }
             }
         }
     }
@@ -106,9 +107,9 @@ struct ClaudeSettingsView: View {
                         .fontWeight(desktop ? .semibold : .regular)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                    if desktop { tag("Desktop") }
+                    if desktop { tag(L10n.tr("Desktop")) }
                     if cli { tag("CLI") }
-                    if state.thirdPartyProfiles.contains(name) { tag("Third-party") }
+                    if state.thirdPartyProfiles.contains(name) { tag(L10n.tr("Third-party")) }
                 }
                 Text(usageLine(name))
                     .font(.caption)
@@ -116,26 +117,26 @@ struct ClaudeSettingsView: View {
             }
             Spacer()
             if !desktop {
-                Button("Switch") { state.switchTo(name) }
+                Button(L10n.tr("Switch")) { state.switchTo(name) }
                     .disabled(!state.canSwitchDesktop)
-                    .help("Use this profile in Claude Desktop (Claude restarts)")
+                    .help(L10n.tr("Use this profile in Claude Desktop (Claude restarts)"))
             }
             Menu {
                 if state.cliSetUp, !cli {
-                    Button("Use for Claude Code (CLI)") { state.switchCLI(name) }
+                    Button(L10n.tr("Use for Claude Code (CLI)")) { state.switchCLI(name) }
                 }
-                Button("Rename…") { state.renameProfile(name) }
+                Button(L10n.tr("Rename…")) { state.renameProfile(name) }
                 if state.thirdPartyProfiles.contains(name) {
-                    Button("Remove Third-Party Setup…") { state.removeThirdPartySetup(name) }
-                        .help("Start this profile with its claude.ai sign-in again")
+                    Button(L10n.tr("Remove Third-Party Setup…")) { state.removeThirdPartySetup(name) }
+                        .help(L10n.tr("Start this profile with its claude.ai sign-in again"))
                 }
                 Divider()
-                Button("Move Up") { move(index, by: -1) }
+                Button(L10n.tr("Move Up")) { move(index, by: -1) }
                     .disabled(index == 0)
-                Button("Move Down") { move(index, by: 1) }
+                Button(L10n.tr("Move Down")) { move(index, by: 1) }
                     .disabled(index == state.allProfiles.count - 1)
                 Divider()
-                Button("Delete…", role: .destructive) { state.deleteProfile(name) }
+                Button(L10n.tr("Delete…"), role: .destructive) { state.deleteProfile(name) }
             } label: {
                 Image(systemName: "ellipsis.circle")
             }
@@ -147,19 +148,19 @@ struct ClaudeSettingsView: View {
 
     private var history: some View {
         Section {
-            Toggle("Share session history across profiles", isOn: Binding(
+            Toggle(L10n.tr("Share session history across profiles"), isOn: Binding(
                 get: { state.sharedHistoryEnabled },
                 set: { $0 ? state.enableSharedHistory() : state.disableSharedHistory() }))
             HStack {
-                Text("Undo sharing per account from the backup made when it was turned on.")
+                Text(L10n.tr("Undo sharing per account from the backup made when it was turned on."))
                     .foregroundStyle(.secondary)
                 Spacer()
-                Button("Restore from Backup…") { state.restoreSharedHistory() }
+                Button(L10n.tr("Restore from Backup…")) { state.restoreSharedHistory() }
             }
         } header: {
-            Text("Session History")
+            Text(L10n.tr("Session History"))
         } footer: {
-            Text("Every profile sees one combined sidebar. A timestamped backup is saved in your home folder first.")
+            Text(L10n.tr("Every profile sees one combined sidebar. A timestamped backup is saved in your home folder first."))
                 .foregroundStyle(.secondary)
         }
     }
@@ -167,32 +168,32 @@ struct ClaudeSettingsView: View {
     private var cli: some View {
         Section {
             if state.cliSetUp {
-                Picker("Claude Code uses", selection: Binding(
+                Picker(L10n.tr("Claude Code uses"), selection: Binding(
                     get: { state.activeCLIProfile ?? "" },
                     set: { state.switchCLI($0.isEmpty ? nil : $0) })) {
-                    Text("Default (~/.claude)").tag("")
+                    Text(L10n.tr("Default (~/.claude)")).tag("")
                     ForEach(state.allProfiles, id: \.self) { Text($0).tag($0) }
                 }
-                Toggle("Show Default in the menu", isOn: Binding(
+                Toggle(L10n.tr("Show Default in the menu"), isOn: Binding(
                     get: { !state.cliDefaultHidden },
                     set: { state.setDefaultRowHidden(!$0) }))
                 HStack {
                     Spacer()
-                    Button("Terminal Setup…") { state.showCLIPathHelp() }
+                    Button(L10n.tr("Terminal Setup…")) { state.showCLIPathHelp() }
                 }
             } else {
-                Text("Use the same profiles for `claude` in the terminal. Each profile logs in once there too.")
+                Text(L10n.tr("Use the same profiles for `claude` in the terminal. Each profile logs in once there too."))
                     .fixedSize(horizontal: false, vertical: true)
                 HStack {
                     Spacer()
-                    Button("Set Up CLI Profiles…") { state.setUpCLIProfiles() }
+                    Button(L10n.tr("Set Up CLI Profiles…")) { state.setUpCLIProfiles() }
                 }
             }
         } header: {
             Text("Claude Code (CLI)")
         } footer: {
             if state.cliSetUp {
-                Text("Applies to `claude` commands started from now on; running sessions keep their account.")
+                Text(L10n.tr("Applies to `claude` commands started from now on; running sessions keep their account."))
                     .foregroundStyle(.secondary)
             }
         }
@@ -206,11 +207,11 @@ struct ClaudeSettingsView: View {
 
     private func usageLine(_ name: String) -> String {
         guard let usage = state.usage[name] else {
-            return state.profiles.contains(name) ? "No usage data yet" : "Not used in Claude Desktop yet"
+            return state.profiles.contains(name) ? L10n.tr("No usage data yet") : L10n.tr("Not used in Claude Desktop yet")
         }
         var parts: [String] = []
-        if let five = usage.fiveHour { parts.append("Session \(five.remainingPercent)%") }
-        if let week = usage.sevenDay { parts.append("Weekly \(week.remainingPercent)%") }
+        if let five = usage.fiveHour { parts.append(L10n.tr("Session %d%%", five.remainingPercent)) }
+        if let week = usage.sevenDay { parts.append(L10n.tr("Weekly %d%%", week.remainingPercent)) }
         parts.append(UsageFormat.updatedText(usage.asOf).lowercased())
         return parts.joined(separator: " · ")
     }

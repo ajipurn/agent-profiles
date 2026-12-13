@@ -1,3 +1,4 @@
+import AgentLocalization
 import Foundation
 import PlatformSupport
 
@@ -13,19 +14,19 @@ public enum ProfileError: LocalizedError, Equatable {
     public var errorDescription: String? {
         switch self {
         case .invalidName:
-            return "Profile name must contain at least one of A–Z, 0–9, _ or -."
+            return L10n.tr("Profile name must contain at least one of A–Z, 0–9, _ or -.")
         case .profileExists(let name):
-            return "Profile “\(name)” already exists."
+            return L10n.tr("Profile “%@” already exists.", name)
         case .profileNotFound(let name):
-            return "Profile “\(name)” does not exist."
+            return L10n.tr("Profile “%@” does not exist.", name)
         case .refusedToClobber(let path):
-            return "\(path) exists and is not a symlink; refusing to touch it."
+            return L10n.tr("%@ exists and is not a symlink; refusing to touch it.", path)
         case .nothingToMigrate:
-            return "The Claude directory is already managed; migration is not needed."
+            return L10n.tr("The Claude directory is already managed; migration is not needed.")
         case .invalidBackup(let name):
-            return "“\(name)” is not a session backup folder (no profile session trees inside)."
+            return L10n.tr("“%@” is not a session backup folder (no profile session trees inside).", name)
         case .unclaimedThirdParty:
-            return "Claude has a third-party provider setup that no profile is known to own. Choose the profile it belongs to, or set it aside, first."
+            return L10n.tr("Claude has a third-party provider setup that no profile is known to own. Choose the profile it belongs to, or set it aside, first.")
         }
     }
 }

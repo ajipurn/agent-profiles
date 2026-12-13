@@ -1,3 +1,4 @@
+import AgentLocalization
 import Foundation
 import AgentUI
 import ClaudeProfilesCore
@@ -12,19 +13,18 @@ extension AppState {
         var card = UsageCardModel(provider: .claude)
         switch mode {
         case .needsSetup:
-            card.placeholder = "Profiles are not set up yet. Setting up saves your current Claude login as the first profile."
+            card.placeholder = L10n.tr("Profiles are not set up yet. Setting up saves your current Claude login as the first profile.")
         case .ready:
             guard let active = activeProfile else {
-                card.placeholder = "No active profile. Pick one below."
+                card.placeholder = L10n.tr("No active profile. Pick one below.")
                 break
             }
             card.account = active
-            card.badge = activeCLIProfile == active ? "Desktop · CLI" : "Desktop"
+            card.badge = activeCLIProfile == active ? L10n.tr("Desktop · CLI") : L10n.tr("Desktop")
             if let provider = thirdPartyProviders[active] {
                 card.noLimit = true
                 card.subtitle = provider.shortName
-                card.placeholder = "No limit. This profile runs Claude on \(provider.name), "
-                    + "which bills per use instead of having 5\u{2011}hour and weekly limits." // a hyphen that never breaks the line
+                card.placeholder = L10n.tr("No limit. This profile runs Claude on %@, which bills per use instead of having 5‑hour and weekly limits.", provider.name) // a hyphen that never breaks the line
             } else if let usage = usage[active] {
                 card.subtitle = UsageFormat.updatedText(usage.asOf)
                 card.isStale = claude.isRunning && Date().timeIntervalSince(usage.asOf) > Self.staleAfter
@@ -39,25 +39,25 @@ extension AppState {
                     let used = UsageFormat.money(extra.used, currency: extra.currency)
                     card.details = [UsageDetail(
                         title: "Extra usage",
-                        value: extra.limit.map { "\(used) of \(UsageFormat.money($0, currency: extra.currency))" } ?? used,
+                        value: extra.limit.map { L10n.tr("%@ of %@", used, UsageFormat.money($0, currency: extra.currency)) } ?? used,
                         used: extra.limit.map { min(100, 100 * extra.used / max($0, 0.01)) })]
                 }
                 if card.isStale {
-                    card.notice = "Claude hasn't saved new usage numbers since then, so what's left now is unknown."
+                    card.notice = L10n.tr("Claude hasn't saved new usage numbers since then, so what's left now is unknown.")
                     card.noticeTone = .warning
                 }
             } else {
-                card.placeholder = "No usage data yet. Claude records it after this profile's first use."
+                card.placeholder = L10n.tr("No usage data yet. Claude records it after this profile's first use.")
             }
         }
         if !claudeAppFound {
-            card.notice = "Claude.app not found in /Applications or ~/Applications."
+            card.notice = L10n.tr("Claude.app not found in /Applications or ~/Applications.")
             card.noticeTone = .warning
         } else if brokenLink {
-            card.notice = "The Claude folder link is broken. Switching to any profile repairs it."
+            card.notice = L10n.tr("The Claude folder link is broken. Switching to any profile repairs it.")
             card.noticeTone = .error
         } else if isSwitching {
-            card.notice = "Switching profiles…"
+            card.notice = L10n.tr("Switching profiles…")
             card.noticeTone = .info
         }
         return card

@@ -1,3 +1,4 @@
+import AgentLocalization
 import SwiftUI
 
 /// A provider's mark in its brand color on a soft wash of that color:
@@ -54,6 +55,7 @@ public struct UsageRing: View {
                 .animation(.smooth(duration: 0.4), value: share)
             if showsLabel {
                 Text(UsageFormat.compact(remaining, showsUsed: showsUsed))
+                    .environment(\.layoutDirection, .leftToRight)
                     .font(.system(size: 12, weight: .semibold, design: .rounded))
                     .monospacedDigit()
                     .minimumScaleFactor(0.6)
@@ -63,7 +65,7 @@ public struct UsageRing: View {
         }
         .padding(lineWidth / 2)
         .accessibilityElement()
-        .accessibilityLabel(limit.map { "\($0.fullTitle): \(UsageFormat.share($0, showsUsed: showsUsed))" } ?? "No data")
+        .accessibilityLabel(limit.map { "\($0.fullTitle): \(UsageFormat.share($0, showsUsed: showsUsed))" } ?? L10n.tr("No data"))
     }
 }
 
@@ -140,7 +142,7 @@ public struct ProviderHero<Accessory: View>: View {
                     Spacer()
                     if let refresh {
                         Button(action: refresh) {
-                            Label("Refresh", systemImage: "arrow.clockwise")
+                            Label(L10n.tr("Refresh"), systemImage: "arrow.clockwise")
                         }
                         .controlSize(.small)
                     }
@@ -156,11 +158,11 @@ public struct ProviderHero<Accessory: View>: View {
             UsageRing(limit, lineWidth: 5)
                 .frame(width: 50, height: 50)
             VStack(alignment: .leading, spacing: 2) {
-                Text(limit.title)
+                Text(limit.displayTitle)
                     .font(.subheadline.weight(.medium))
                     .lineLimit(1)
                 if let group = limit.group {
-                    Text(group)
+                    Text(L10n.tr(group))
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)

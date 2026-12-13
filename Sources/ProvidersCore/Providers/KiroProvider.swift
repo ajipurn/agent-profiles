@@ -1,3 +1,4 @@
+import AgentLocalization
 import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
@@ -32,7 +33,7 @@ public struct KiroProvider: UsageProvider {
     public func fetch(in environment: ProviderEnvironment) async throws -> ProviderSnapshot {
         let identity = try Self.identity(in: environment)
         guard let endpoint = Self.endpoint(forProfileARN: identity.profileARN) else {
-            throw ProviderFetchError.unsupported("Kiro profile region is not supported: \(identity.profileARN)")
+            throw ProviderFetchError.unsupported(L10n.tr("Kiro profile region is not supported: %@", identity.profileARN))
         }
         var request = ProviderHTTP.request(endpoint, method: "POST", headers: [
             "Authorization": "Bearer \(identity.accessToken)",
@@ -74,7 +75,7 @@ public struct KiroProvider: UsageProvider {
             details.append(ProviderDetail(title: "Credits", value: "\(KiroFormat.number(planUsed)) / \(KiroFormat.number(limit))"))
         } else {
             details.append(ProviderDetail(title: "Credits used", value: hasBonus
-                ? "\(KiroFormat.number(total)) incl. bonus" : KiroFormat.number(total)))
+                ? L10n.tr("%@ incl. bonus", KiroFormat.number(total)) : KiroFormat.number(total)))
         }
 
         let overageConfig = body["overageConfiguration"] as? [String: Any]
@@ -85,7 +86,7 @@ public struct KiroProvider: UsageProvider {
             let currency = ProviderJSON.string(credit["currency"]) ?? "USD"
             if let charges = nonNegative(credit["overageCharges"]) {
                 let rate = ProviderJSON.double(credit["overageRate"]).flatMap { $0 > 0 ? $0 : nil }
-                let value = rate.map { "\(KiroFormat.money(charges, currency)) of \(KiroFormat.money(cap * $0, currency))" }
+                let value = rate.map { L10n.tr("%@ of %@", KiroFormat.money(charges, currency), KiroFormat.money(cap * $0, currency)) }
                     ?? KiroFormat.money(charges, currency)
                 details.append(ProviderDetail(title: "Overage charges", value: value,
                                               usedPercent: rate.map { charges / (cap * $0) * 100 }))

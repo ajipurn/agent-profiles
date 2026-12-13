@@ -1,3 +1,4 @@
+import AgentLocalization
 import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
@@ -87,7 +88,7 @@ public struct CopilotProvider: UsageProvider {
         var details: [ProviderDetail] = []
         if ProviderJSON.bool(premium?["overage_permitted"]) == true, windows.first?.title == "Premium" {
             let overage = max(0, ProviderJSON.double(premium?["overage_count"]) ?? 0)
-            details.append(ProviderDetail(title: "Overage", value: "\(CopilotFormat.number(overage)) requests"))
+            details.append(ProviderDetail(title: "Overage", value: L10n.tr("%@ requests", CopilotFormat.number(overage))))
         }
         if let credits = ProviderJSON.double(premium?["credits_used"]), credits > 0 || tokenBasedBilling {
             details.append(ProviderDetail(title: "Credits used", value: CopilotFormat.number(credits)))

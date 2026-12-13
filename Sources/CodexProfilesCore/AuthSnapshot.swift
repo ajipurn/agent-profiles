@@ -1,3 +1,4 @@
+import AgentLocalization
 import Foundation
 
 public struct AuthSnapshot: Equatable, Sendable {
@@ -92,21 +93,21 @@ public enum SwitcherError: LocalizedError, Equatable {
     public var errorDescription: String? {
         switch self {
         case .missingAuthFile:
-            "No live Codex login found at ~/.codex/auth.json"
+            L10n.tr("No live Codex login found at ~/.codex/auth.json")
         case .invalidAuthFile:
-            "The Codex auth file is not valid JSON"
+            L10n.tr("The Codex auth file is not valid JSON")
         case .profileNotFound:
-            "That saved account is gone"
+            L10n.tr("That saved account is gone")
         case .profileNameEmpty:
-            "Give this account a name"
+            L10n.tr("Give this account a name")
         case .profileNameTaken:
-            "An account with that name already exists"
+            L10n.tr("An account with that name already exists")
         case .io(let detail):
             detail
         case .loginInProgress:
-            "A ChatGPT login is already in progress"
+            L10n.tr("A ChatGPT login is already in progress")
         case .loginFailed(let detail):
-            "Login failed: \(detail)"
+            L10n.tr("Login failed: %@", detail)
         }
     }
 }

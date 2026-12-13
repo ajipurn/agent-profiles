@@ -1,3 +1,4 @@
+import AgentLocalization
 import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
@@ -22,13 +23,13 @@ public enum UsageFetchError: LocalizedError, Equatable, Sendable {
     public var errorDescription: String? {
         switch self {
         case .notChatGPTSession:
-            "This login has no ChatGPT usage quota"
+            L10n.tr("This login has no ChatGPT usage quota")
         case .unauthorized:
-            "Usage requires a fresh ChatGPT login"
+            L10n.tr("Usage requires a fresh ChatGPT login")
         case .invalidResponse:
-            "Codex usage response was invalid"
+            L10n.tr("Codex usage response was invalid")
         case .http(let code):
-            "Codex usage request failed (\(code))"
+            L10n.tr("Codex usage request failed (%d)", code)
         }
     }
 }
