@@ -7,7 +7,9 @@ import Security
 /// (github.com/zalando/go-keyring). go-keyring saves through
 /// `/usr/bin/security`, so the item's access list trusts that tool alone:
 /// reading the password through the tool never prompts, where the Security
-/// framework from this app would. Other platforms report nothing.
+/// framework from this app would. On Windows go-keyring uses Credential
+/// Manager (`WindowsCredentials`), with the password stored as is. Other
+/// platforms report nothing.
 public enum GoKeyring {
     /// Whether the item exists. Reads attributes only, which never prompts.
     public static func contains(service: String, account: String) -> Bool {
@@ -20,6 +22,8 @@ public enum GoKeyring {
             kSecReturnAttributes as String: true,
         ]
         return SecItemCopyMatching(query as CFDictionary, nil) == errSecSuccess
+        #elseif os(Windows)
+        return stored(service: service, account: account) != nil
         #else
         return false
         #endif
@@ -37,6 +41,10 @@ public enum GoKeyring {
               let text = String(data: output, encoding: .utf8) else { return nil }
         let stored = text.trimmingCharacters(in: .newlines)
         return stored.isEmpty ? nil : stored
+        #elseif os(Windows)
+        guard let blob = WindowsCredentials.read(WindowsCredentials.target(service: service, account: account)),
+              let stored = String(data: blob, encoding: .utf8), !stored.isEmpty else { return nil }
+        return stored
         #else
         return nil
         #endif
@@ -62,6 +70,12 @@ public enum GoKeyring {
               self.stored(service: service, account: account) == stored else {
             throw KeychainError.writeFailed
         }
+        #elseif os(Windows)
+        // go-keyring on Windows stores the password itself, not an encoded form.
+        guard let password = decode(stored), !password.isEmpty else { throw KeychainError.unsupportedValue }
+        try WindowsCredentials.write(Data(password.utf8), target: WindowsCredentials.target(service: service, account: account),
+                                     userName: account)
+        guard self.stored(service: service, account: account) == password else { throw KeychainError.writeFailed }
         #else
         throw KeychainError.unavailable
         #endif
@@ -72,6 +86,8 @@ public enum GoKeyring {
         #if os(macOS)
         _ = runSecurity(["delete-generic-password", "-s", service, "-a", account])
         guard stored(service: service, account: account) == nil else { throw KeychainError.writeFailed }
+        #elseif os(Windows)
+        try WindowsCredentials.delete(WindowsCredentials.target(service: service, account: account))
         #else
         throw KeychainError.unavailable
         #endif
