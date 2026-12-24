@@ -75,6 +75,18 @@ function Stop-Tray {
         $process.CloseMainWindow() | Out-Null
         if (-not $process.WaitForExit(3000)) { $process.Kill(); $process.WaitForExit(5000) | Out-Null }
     }
+    # A read the tray started (a cost scan, say) can outlive it and keep the
+    # engine's files locked: let it finish, then stop it. Only the engine
+    # installed here, not one run from a build folder.
+    $engines = @(Get-Process -Name agent-profiles -ErrorAction SilentlyContinue | Where-Object {
+        $_.Path -and (Split-Path $_.Path) -ieq $App
+    })
+    foreach ($process in $engines) {
+        if (-not $process.WaitForExit(10000)) {
+            Write-Step "Stopping a running agent-profiles read ($($process.Id))"
+            $process.Kill(); $process.WaitForExit(5000) | Out-Null
+        }
+    }
 }
 
 if ($Uninstall) {
