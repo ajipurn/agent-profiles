@@ -118,6 +118,15 @@ enum Win32 {
         guard written else { throw lastError(path) }
     }
 
+    /// Renames within one volume. Without MOVEFILE_COPY_ALLOWED it never
+    /// falls back to copying, so a big folder moves at once or not at all.
+    static func rename(_ path: String, to destination: String) throws {
+        let moved = path.withCString(encodedAs: UTF16.self) { from in
+            destination.withCString(encodedAs: UTF16.self) { MoveFileExW(from, $0, 0) }
+        }
+        guard moved else { throw lastError(path) }
+    }
+
     static func createDirectory(_ path: String) throws {
         guard path.withCString(encodedAs: UTF16.self, { CreateDirectoryW($0, nil) }) else { throw lastError(path) }
     }

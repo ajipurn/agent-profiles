@@ -11,6 +11,11 @@ final class ProfileManagerTests {
     init() throws {
         home = fm.temporaryDirectory.appendingPathComponent("claude-profiles-tests-\(UUID().uuidString)")
         try fm.createDirectory(at: home, withIntermediateDirectories: true)
+        // Set, every test runs in Claude Desktop for Windows' Claude-Data layout.
+        if ProcessInfo.processInfo.environment["AGENT_PROFILES_TEST_CLAUDE_DATA"] != nil {
+            try fm.createDirectory(at: home.appendingPathComponent("AppData/Local/Claude-Data"),
+                                   withIntermediateDirectories: true)
+        }
         pm = ProfileManager(home: home)
     }
 
