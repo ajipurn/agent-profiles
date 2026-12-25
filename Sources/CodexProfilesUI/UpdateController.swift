@@ -1,3 +1,4 @@
+import AgentLocalization
 import AppKit
 import Combine
 import CodexProfilesCore
@@ -21,7 +22,7 @@ public final class UpdateController: NSObject, ObservableObject, SPUUpdaterDeleg
         self.canRelaunch = canRelaunch
         super.init()
         guard enabled else {
-            unavailableReason = "App updates are disabled in preview mode."
+            unavailableReason = L10n.tr("App updates are disabled in preview mode.")
             return
         }
         guard Bundle.main.bundleURL.pathExtension == "app",
@@ -30,7 +31,7 @@ public final class UpdateController: NSObject, ObservableObject, SPUUpdaterDeleg
                 publicKey: Bundle.main.object(forInfoDictionaryKey: "SUPublicEDKey") as? String
               ) != nil
         else {
-            unavailableReason = "Install a release build to enable app updates."
+            unavailableReason = L10n.tr("Install a release build to enable app updates.")
             return
         }
 
@@ -45,7 +46,7 @@ public final class UpdateController: NSObject, ObservableObject, SPUUpdaterDeleg
         do {
             try updater.start()
         } catch {
-            unavailableReason = "Unable to start app updates: \(error.localizedDescription)"
+            unavailableReason = L10n.tr("Unable to start app updates: %@", error.localizedDescription)
         }
     }
 
@@ -66,7 +67,7 @@ public final class UpdateController: NSObject, ObservableObject, SPUUpdaterDeleg
     public func updater(_ updater: SPUUpdater, mayPerform updateCheck: SPUUpdateCheck) throws {
         guard canRelaunch() else {
             throw NSError(domain: "dev.aji.AgentProfiles.Update", code: 1, userInfo: [
-                NSLocalizedDescriptionKey: "Finish the current account operation before updating the app.",
+                NSLocalizedDescriptionKey: L10n.tr("Finish the current account operation before updating the app."),
             ])
         }
     }

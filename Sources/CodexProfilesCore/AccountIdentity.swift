@@ -1,4 +1,5 @@
 import Foundation
+import AgentLocalization
 
 public struct AccountIdentity: Equatable, Sendable, Codable, Hashable {
     public var accountID: String
@@ -27,7 +28,7 @@ public struct AccountIdentity: Equatable, Sendable, Codable, Hashable {
     public var title: String {
         if let email, !email.isEmpty { return email }
         if let name, !name.isEmpty { return name }
-        if authMode == "apikey" { return "API key" }
+        if authMode == "apikey" { return L10n.tr("API key") }
         return String(accountID.prefix(8))
     }
 

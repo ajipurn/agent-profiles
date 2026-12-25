@@ -1,3 +1,4 @@
+import AgentLocalization
 import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
@@ -81,11 +82,11 @@ public enum ProviderFetchError: LocalizedError, Equatable, Sendable {
 
     public var errorDescription: String? {
         switch self {
-        case .notSignedIn(let hint): hint
-        case .unauthorized: "Sign-in expired. Sign in again in the provider's own app or CLI."
-        case .http(let code): "Usage request failed (\(code))."
-        case .invalidResponse: "The usage response could not be read."
-        case .unsupported(let reason): reason
+        case .notSignedIn(let hint): L10n.tr(hint)
+        case .unauthorized: L10n.tr("Sign-in expired. Sign in again in the provider's own app or CLI.")
+        case .http(let code): L10n.tr("Usage request failed (%d).", code)
+        case .invalidResponse: L10n.tr("The usage response could not be read.")
+        case .unsupported(let reason): L10n.tr(reason)
         }
     }
 }

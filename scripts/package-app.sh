@@ -61,6 +61,15 @@ ditto "$SPARKLE" "$FRAMEWORKS_DIR/Sparkle.framework"
 cp THIRD_PARTY_NOTICES.md "$RESOURCES_DIR/"
 cp LICENSE "$RESOURCES_DIR/LICENSE.txt"
 
+# SwiftPM resources must travel with the app; the executable's build-tree
+# fallback is unavailable on another Mac. Include them before code signing.
+resource_bundle="$BIN_DIR/AgentProfiles_AgentLocalization.bundle"
+[[ -d "$resource_bundle" ]] || { echo "Localization resource bundle missing" >&2; exit 1; }
+ditto "$resource_bundle" "$RESOURCES_DIR/$(basename "$resource_bundle")"
+for localization in Support/*.lproj(N/); do
+  ditto "$localization" "$RESOURCES_DIR/$(basename "$localization")"
+done
+
 IDENTITY="${CODE_SIGN_IDENTITY:--}"
 SIGN_ARGS=(--force --sign "$IDENTITY")
 if [[ "$IDENTITY" != - ]]; then

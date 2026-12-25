@@ -1,3 +1,4 @@
+import AgentLocalization
 import Foundation
 import AgentUI
 import CodexProfilesCore
@@ -8,27 +9,27 @@ extension AppModel {
         var card = UsageCardModel(provider: .codex)
         if live?.file == nil {
             card.placeholder = profiles.isEmpty
-                ? "Not signed in. Add an account to get started."
-                : "Not signed in. Pick an account below."
+                ? L10n.tr("Not signed in. Add an account to get started.")
+                : L10n.tr("Not signed in. Pick an account below.")
         } else {
             card.account = currentTitle
             card.badge = (liveUsage.usage?.planType ?? live?.identity?.plan).map(AccountIdentity.displayPlan)
             if live?.file?.isChatGPTSession == false {
-                card.placeholder = "API key session: billed per token, no quota windows."
+                card.placeholder = L10n.tr("API key session: billed per token, no quota windows.")
             } else if let usage = liveUsage.usage {
                 card.subtitle = UsageFormat.updatedText(usage.fetchedAt)
                 card.limits = usage.windows.map(Self.limit)
                     + usage.additional.map { Self.limit($0.window, title: $0.name) }
                 card.details = Self.details(usage)
             } else {
-                card.placeholder = liveUsage.isLoading ? "Loading usage…" : "No usage data yet."
+                card.placeholder = liveUsage.isLoading ? L10n.tr("Loading usage…") : L10n.tr("No usage data yet.")
             }
             if let failure = liveUsage.error {
                 card.notice = failure
                 card.noticeTone = .warning
                 card.isStale = true
             } else if needsSave {
-                card.notice = "This account is not saved yet. Save it in Settings."
+                card.notice = L10n.tr("This account is not saved yet. Save it in Settings.")
                 card.noticeTone = .warning
             }
         }
@@ -125,11 +126,11 @@ extension AppModel {
         }
         if let cap = usage.creditLimit {
             lines.append(UsageDetail(title: "Credit limit",
-                                     value: "\(Int(cap.used).formatted()) of \(Int(cap.limit).formatted())",
+                                     value: L10n.tr("%@ of %@", Int(cap.used).formatted(), Int(cap.limit).formatted()),
                                      used: min(100, 100 * cap.used / cap.limit)))
         }
         if let resets = usage.resetCredits, resets > 0 {
-            lines.append(UsageDetail(title: "Limit resets", value: "\(resets) available"))
+            lines.append(UsageDetail(title: "Limit resets", value: L10n.tr("%d available", resets)))
         }
         return lines
     }

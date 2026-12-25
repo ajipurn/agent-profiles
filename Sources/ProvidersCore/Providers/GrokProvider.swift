@@ -1,3 +1,4 @@
+import AgentLocalization
 import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
@@ -99,7 +100,7 @@ public struct GrokProvider: UsageProvider {
         // Money is `{ "val": <US cents> }`; an empty object is a zero proto3 scalar.
         if let cap = cents(config["onDemandCap"]), cap > 0 {
             let used = cents(config["onDemandUsed"]) ?? 0
-            details.append(ProviderDetail(title: "On-demand", value: "\(dollars(used)) of \(dollars(cap))",
+            details.append(ProviderDetail(title: "On-demand", value: L10n.tr("%@ of %@", dollars(used), dollars(cap)),
                                           usedPercent: min(100, used / cap * 100)))
         }
         if let balance = cents(config["prepaidBalance"]), balance >= 0 {

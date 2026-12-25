@@ -1,4 +1,5 @@
 import SwiftUI
+import AgentLocalization
 import AgentUI
 import ProvidersCore
 
@@ -32,12 +33,12 @@ struct ProviderSettingsView: View {
                              footnote: isEnabled ? UsageFormat.updatedText(state?.snapshot?.fetchedAt) : nil,
                              refresh: isEnabled ? { providers.refresh(provider.id) } : nil) {
                     if isEnabled {
-                        Toggle("Show \(provider.name)", isOn: enabled)
+                        Toggle(L10n.tr("Show %@", provider.name), isOn: enabled)
                             .labelsHidden()
                             .toggleStyle(.switch)
-                            .help("Turn \(provider.name) off")
+                            .help(L10n.tr("Turn %@ off", provider.name))
                     } else {
-                        Button("Turn On") { providers.setEnabled(provider.id, true) }
+                        Button(L10n.tr("Turn On")) { providers.setEnabled(provider.id, true) }
                             .buttonStyle(.borderedProminent)
                             .controlSize(.large)
                     }
@@ -63,8 +64,8 @@ struct ProviderSettingsView: View {
                 offSection
             }
             Section {
-                LabeledContent("Sign-in on this Mac") {
-                    Label(isSignedIn ? "Found" : "Not found",
+                LabeledContent(L10n.tr("Sign-in on this Mac")) {
+                    Label(isSignedIn ? L10n.tr("Found") : L10n.tr("Not found"),
                           systemImage: isSignedIn ? "checkmark.circle.fill" : "xmark.circle")
                         .foregroundStyle(isSignedIn ? Color.green : Color.secondary)
                 }
@@ -72,15 +73,15 @@ struct ProviderSettingsView: View {
                     HStack {
                         Spacer()
                         if let url = provider.statusPageURL {
-                            Button("Status Page") { NSWorkspace.shared.open(url) }
+                            Button(L10n.tr("Status Page")) { NSWorkspace.shared.open(url) }
                         }
                         if let url = provider.dashboardURL {
-                            Button("Open Dashboard") { NSWorkspace.shared.open(url) }
+                            Button(L10n.tr("Open Dashboard")) { NSWorkspace.shared.open(url) }
                         }
                     }
                 }
             } header: {
-                Text("Connection")
+                Text(L10n.tr("Connection"))
             } footer: {
                 Text(privacyNote)
                     .foregroundStyle(.secondary)
@@ -91,29 +92,29 @@ struct ProviderSettingsView: View {
 
     /// What the hero says when it has no rings to show.
     private var heroNote: String? {
-        guard isEnabled else { return "Off. Turn it on to see its limits here, in the panel and in the menu bar." }
+        guard isEnabled else { return L10n.tr("Off. Turn it on to see its limits here, in the panel and in the menu bar.") }
         if let snapshot = state?.snapshot {
-            return ExtraProvidersModel.limits(snapshot).isEmpty && snapshot.details.isEmpty ? "No usage limits reported." : nil
+            return ExtraProvidersModel.limits(snapshot).isEmpty && snapshot.details.isEmpty ? L10n.tr("No usage limits reported.") : nil
         }
-        return state?.error == nil ? "Loading usage…" : "No usage to show yet."
+        return state?.error == nil ? L10n.tr("Loading usage…") : L10n.tr("No usage to show yet.")
     }
 
     private var subtitle: String {
-        guard isSignedIn else { return "Not signed in on this Mac" }
-        guard isEnabled else { return "Signed in on this Mac" }
+        guard isSignedIn else { return L10n.tr("Not signed in on this Mac") }
+        guard isEnabled else { return L10n.tr("Signed in on this Mac") }
         if let snapshot = state?.snapshot {
             let parts = [snapshot.account.map { UsageFormat.personal($0, hide: hidePersonal) }, snapshot.plan]
                 .compactMap { $0 }
-            return parts.isEmpty ? "Signed in" : parts.joined(separator: " · ")
+            return parts.isEmpty ? L10n.tr("Signed in") : parts.joined(separator: " · ")
         }
-        return "Signed in"
+        return L10n.tr("Signed in")
     }
 
     @ViewBuilder
     private var offSection: some View {
         if !isSignedIn {
             Section {
-                Label("Sign in with \(provider.name)'s own app or CLI on this Mac first.",
+                Label(L10n.tr("Sign in with %@'s own app or CLI on this Mac first.", provider.name),
                       systemImage: "person.crop.circle.badge.exclamationmark")
                     .foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
@@ -122,8 +123,10 @@ struct ProviderSettingsView: View {
     }
 
     private var privacyNote: String {
-        let base = "Turned on, Agent Profiles reads the sign-in \(provider.name)'s own app or CLI keeps on this Mac and asks \(provider.name) for your usage every five minutes. It never changes that sign-in"
-        return base + (isAntigravity ? ", except when you switch or add accounts." : "; sign in or out in \(provider.name)'s own tool.")
+        if isAntigravity {
+            return L10n.tr("Turned on, Agent Profiles reads the sign-in %1$@'s own app or CLI keeps on this Mac and asks %1$@ for your usage every five minutes. It never changes that sign-in, except when you switch or add accounts.", provider.name)
+        }
+        return L10n.tr("Turned on, Agent Profiles reads the sign-in %1$@'s own app or CLI keeps on this Mac and asks %1$@ for your usage every five minutes. It never changes that sign-in; sign in or out in %1$@'s own tool.", provider.name)
     }
 }
 
@@ -142,10 +145,10 @@ private struct MoreUsageSection: View {
                     row(limit)
                 }
                 ForEach(Array(details.enumerated()), id: \.offset) { _, detail in
-                    LabeledContent(detail.title, value: detail.value)
+                    LabeledContent(L10n.tr(detail.title), value: L10n.tr(detail.value))
                 }
             } header: {
-                Text(limits.isEmpty ? "Details" : "More Limits")
+                Text(limits.isEmpty ? L10n.tr("Details") : L10n.tr("More Limits"))
             }
         }
     }
@@ -179,7 +182,7 @@ struct AntigravityAccountsSection: View {
     var body: some View {
         Section {
             if model.accounts.isEmpty {
-                Text("No saved accounts yet. Save the one signed in now to switch between accounts later.")
+                Text(L10n.tr("No saved accounts yet. Save the one signed in now to switch between accounts later."))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -193,8 +196,9 @@ struct AntigravityAccountsSection: View {
                                 .fontWeight(inUse ? .semibold : .regular)
                                 .lineLimit(1)
                                 .truncationMode(.middle)
+                                .environment(\.layoutDirection, .leftToRight)
                             if inUse {
-                                Text("In use")
+                                Text(L10n.tr("In use"))
                                     .font(.caption2.weight(.semibold))
                                     .foregroundStyle(.secondary)
                             }
@@ -205,7 +209,7 @@ struct AntigravityAccountsSection: View {
                     }
                     Spacer()
                     if !inUse {
-                        Button("Switch") { model.switchTo(account.id.uuidString) }
+                        Button(L10n.tr("Switch")) { model.switchTo(account.id.uuidString) }
                             .disabled(!model.canSwitch)
                         Button {
                             model.remove(account.id)
@@ -213,7 +217,7 @@ struct AntigravityAccountsSection: View {
                             Image(systemName: "minus.circle")
                         }
                         .buttonStyle(.borderless)
-                        .help("Forget this account")
+                        .help(L10n.tr("Forget this account"))
                         .disabled(!model.canSwitch)
                     }
                 }
@@ -221,20 +225,20 @@ struct AntigravityAccountsSection: View {
             HStack {
                 if model.awaitingSignIn {
                     ProgressView().controlSize(.small)
-                    Text("Sign in to Antigravity with the account to add…").foregroundStyle(.secondary)
+                    Text(L10n.tr("Sign in to Antigravity with the account to add…")).foregroundStyle(.secondary)
                     Spacer()
-                    Button("Cancel") { model.cancelAdd() }
+                    Button(L10n.tr("Cancel")) { model.cancelAdd() }
                 } else {
                     if model.isBusy { ProgressView().controlSize(.small) }
                     Spacer()
-                    Button(model.accounts.isEmpty ? "Save This Account and Add Another…" : "Add Account…") { model.add() }
+                    Button(model.accounts.isEmpty ? L10n.tr("Save This Account and Add Another…") : L10n.tr("Add Account…")) { model.add() }
                         .disabled(!model.canSwitch)
                 }
             }
         } header: {
-            Text("Accounts")
+            Text(L10n.tr("Accounts"))
         } footer: {
-            Text("Switching quits Antigravity, swaps its sign-in and opens it again; `agy` follows too. Add Account saves the account signed in now, then opens Antigravity signed out so you can sign in with another Google account. Saved sign-ins stay in your login Keychain.")
+            Text(L10n.tr("Switching quits Antigravity, swaps its sign-in and opens it again; `agy` follows too. Add Account saves the account signed in now, then opens Antigravity signed out so you can sign in with another Google account. Saved sign-ins stay in your login Keychain."))
                 .foregroundStyle(.secondary)
         }
         .task { model.refresh() }

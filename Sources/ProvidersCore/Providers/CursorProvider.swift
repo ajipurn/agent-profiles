@@ -1,3 +1,4 @@
+import AgentLocalization
 import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
@@ -208,7 +209,7 @@ public struct CursorProvider: UsageProvider {
         var details: [ProviderDetail] = []
         if let requestLimit {
             windows.append(monthly("Requests", requestsUsed / requestLimit * 100))
-            details.append(ProviderDetail(title: "Requests", value: "\(Int(requestsUsed)) of \(Int(requestLimit))",
+            details.append(ProviderDetail(title: "Requests", value: L10n.tr("%d of %d", Int(requestsUsed), Int(requestLimit)),
                                           usedPercent: min(100, requestsUsed / requestLimit * 100)))
         } else if ProviderJSON.bool(sand?["isUnified"]) == true, let grokBot, grokBot.windowSeconds == week,
                   let resetsAt = grokBot.resetsAt, resetsAt > now {
@@ -223,16 +224,16 @@ public struct CursorProvider: UsageProvider {
         }
 
         if requestLimit == nil, let used = cents(plan?["used"]), let limit = cents(plan?["limit"]), limit > 0 {
-            details.append(ProviderDetail(title: "Included", value: "\(dollars(used)) of \(dollars(limit))",
+            details.append(ProviderDetail(title: "Included", value: L10n.tr("%@ of %@", dollars(used), dollars(limit)),
                                           usedPercent: min(100, used / limit * 100)))
         }
         let personalUsed = cents(onDemand?["used"]) ?? 0
         if let limit = cents(onDemand?["limit"]), limit > 0 {
-            details.append(ProviderDetail(title: "On-demand", value: "\(dollars(personalUsed)) of \(dollars(limit))",
+            details.append(ProviderDetail(title: "On-demand", value: L10n.tr("%@ of %@", dollars(personalUsed), dollars(limit)),
                                           usedPercent: min(100, personalUsed / limit * 100)))
         } else if let limit = cents(teamOnDemand?["limit"]), limit > 0 {
             let used = cents(teamOnDemand?["used"]) ?? 0
-            details.append(ProviderDetail(title: "Team on-demand", value: "\(dollars(used)) of \(dollars(limit))",
+            details.append(ProviderDetail(title: "Team on-demand", value: L10n.tr("%@ of %@", dollars(used), dollars(limit)),
                                           usedPercent: min(100, used / limit * 100)))
             if personalUsed > 0 { details.append(ProviderDetail(title: "On-demand", value: dollars(personalUsed))) }
         } else if personalUsed > 0 {

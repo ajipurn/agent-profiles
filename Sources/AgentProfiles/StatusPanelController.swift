@@ -1,4 +1,5 @@
 import AppKit
+import AgentLocalization
 import SwiftUI
 import AgentUI
 import CodexProfilesUI
@@ -303,6 +304,8 @@ struct StatusPanelView: View {
                 .onAppear { report(proxy.size.height) }
                 .onChange(of: proxy.size.height) { _, height in report(height) }
         })
+        .environment(\.locale, L10n.locale)
+        .environment(\.layoutDirection, L10n.isRightToLeft ? .rightToLeft : .leftToRight)
     }
 
     private func report(_ height: CGFloat) {
@@ -320,7 +323,7 @@ struct StatusPanelView: View {
     private var tiles: [ProviderSwitcherView.Tile] {
         var tiles: [ProviderSwitcherView.Tile] = []
         if !extras.active.isEmpty {
-            tiles.append(.init(style: ProviderStyle(id: Self.overviewID, name: "Overview", symbol: "square.grid.2x2",
+            tiles.append(.init(style: ProviderStyle(id: Self.overviewID, name: L10n.tr("Overview"), symbol: "square.grid.2x2",
                                                     accent: .accentColor),
                                remaining: nil, hasIncident: false))
         }
@@ -357,10 +360,10 @@ struct StatusPanelView: View {
         card.incident = status.incident(for: provider.id)
         if provider.id == AntigravityAccountsModel.providerID {
             if antigravity.awaitingSignIn {
-                card.notice = "Sign in to Antigravity with the Google account to add. It is saved as soon as you are signed in."
+                card.notice = L10n.tr("Sign in to Antigravity with the Google account to add. It is saved as soon as you are signed in.")
                 card.noticeTone = .info
             } else if antigravity.isBusy {
-                card.notice = "Switching Antigravity's account…"
+                card.notice = L10n.tr("Switching Antigravity's account…")
                 card.noticeTone = .info
             }
         }
@@ -394,19 +397,19 @@ struct StatusPanelView: View {
             HStack(spacing: 8) {
                 if isAntigravity {
                     if antigravity.awaitingSignIn {
-                        PanelActionButton("Cancel Sign-in", symbol: "xmark.circle") { actions.run(.cancelAntigravitySignIn) }
+                        PanelActionButton(L10n.tr("Cancel Sign-in"), symbol: "xmark.circle") { actions.run(.cancelAntigravitySignIn) }
                     } else {
-                        PanelActionButton("Add Account", symbol: "person.badge.plus") { actions.run(.addAntigravity) }
+                        PanelActionButton(L10n.tr("Add Account"), symbol: "person.badge.plus") { actions.run(.addAntigravity) }
                             .disabled(!antigravity.canSwitch)
                     }
                 }
-                PanelActionButton("Refresh", symbol: "arrow.clockwise") { actions.run(.refreshExtra) }
+                PanelActionButton(L10n.tr("Refresh"), symbol: "arrow.clockwise") { actions.run(.refreshExtra) }
                     .keyboardShortcut("r")
                 if let url = provider.dashboardURL {
-                    PanelActionButton("Dashboard", symbol: "chart.bar") { actions.run(.open(url)) }
+                    PanelActionButton(L10n.tr("Dashboard"), symbol: "chart.bar") { actions.run(.open(url)) }
                 }
-                PanelActionButton("Copy Image", symbol: "photo.on.rectangle") { copyImage(card) }
-                PanelActionButton("Manage", symbol: "slider.horizontal.3") { actions.run(.settings(.provider(provider.id))) }
+                PanelActionButton(L10n.tr("Copy Image"), symbol: "photo.on.rectangle") { copyImage(card) }
+                PanelActionButton(L10n.tr("Manage"), symbol: "slider.horizontal.3") { actions.run(.settings(.provider(provider.id))) }
             }
         }
     }
@@ -445,19 +448,29 @@ struct StatusPanelView: View {
                 .font(.system(size: 12, weight: .medium))
             Spacer()
             Menu {
+                Button {
+                    claude.followDesktopInCLI()
+                } label: {
+                    if claude.cliFollowsDesktop {
+                        Label(L10n.tr("Same as Claude Desktop"), systemImage: "checkmark")
+                    } else {
+                        Text(L10n.tr("Same as Claude Desktop"))
+                    }
+                }
+                Divider()
                 ForEach(names, id: \.self) { name in
                     Button {
                         actions.run(.switchCLI(name))
                     } label: {
-                        if name == claude.activeCLIProfile {
-                            Label(name ?? "Default (~/.claude)", systemImage: "checkmark")
+                        if !claude.cliFollowsDesktop, name == claude.activeCLIProfile {
+                            Label(name ?? L10n.tr("Default (~/.claude)"), systemImage: "checkmark")
                         } else {
-                            Text(name ?? "Default (~/.claude)")
+                            Text(name ?? L10n.tr("Default (~/.claude)"))
                         }
                     }
                 }
             } label: {
-                Text(claude.activeCLIProfile ?? "Default")
+                Text(claude.cliFollowsDesktop ? L10n.tr("Same as Claude Desktop") : claude.activeCLIProfile ?? L10n.tr("Default"))
                     .font(.system(size: 12))
             }
             .menuStyle(.borderlessButton)
@@ -474,30 +487,30 @@ struct StatusPanelView: View {
             switch provider {
             case .claude:
                 if claude.mode == .needsSetup {
-                    PanelActionButton("Set Up", symbol: "person.crop.circle.badge.plus") { actions.run(.setUpClaude) }
+                    PanelActionButton(L10n.tr("Set Up"), symbol: "person.crop.circle.badge.plus") { actions.run(.setUpClaude) }
                 } else {
-                    PanelActionButton("New Profile", symbol: "person.badge.plus") { actions.run(.newClaudeProfile) }
+                    PanelActionButton(L10n.tr("New Profile"), symbol: "person.badge.plus") { actions.run(.newClaudeProfile) }
                 }
-                PanelActionButton("Refresh", symbol: "arrow.clockwise") { actions.run(.refreshClaude) }
+                PanelActionButton(L10n.tr("Refresh"), symbol: "arrow.clockwise") { actions.run(.refreshClaude) }
                     .keyboardShortcut("r")
-                PanelActionButton("Copy Image", symbol: "photo.on.rectangle") { copyImage(card) }
-                PanelActionButton("Manage", symbol: "slider.horizontal.3") { actions.run(.settings(.claude)) }
+                PanelActionButton(L10n.tr("Copy Image"), symbol: "photo.on.rectangle") { copyImage(card) }
+                PanelActionButton(L10n.tr("Manage"), symbol: "slider.horizontal.3") { actions.run(.settings(.claude)) }
             case .codex:
                 if codex.awaitingLogin {
-                    PanelActionButton("Cancel Sign-in", symbol: "xmark.circle") { actions.run(.cancelCodexLogin) }
+                    PanelActionButton(L10n.tr("Cancel Sign-in"), symbol: "xmark.circle") { actions.run(.cancelCodexLogin) }
                 } else {
-                    PanelActionButton("Add Account", symbol: "person.badge.plus") { actions.run(.addCodex) }
+                    PanelActionButton(L10n.tr("Add Account"), symbol: "person.badge.plus") { actions.run(.addCodex) }
                         .disabled(!codex.canSwitch)
                 }
                 if codex.needsSave {
-                    PanelActionButton("Save", symbol: "square.and.arrow.down") { actions.run(.saveCodex) }
+                    PanelActionButton(L10n.tr("Save"), symbol: "square.and.arrow.down") { actions.run(.saveCodex) }
                 }
-                PanelActionButton("Refresh", symbol: "arrow.clockwise") { actions.run(.refreshCodex) }
+                PanelActionButton(L10n.tr("Refresh"), symbol: "arrow.clockwise") { actions.run(.refreshCodex) }
                     .keyboardShortcut("r")
                 if !codex.needsSave {
-                    PanelActionButton("Copy Image", symbol: "photo.on.rectangle") { copyImage(card) }
+                    PanelActionButton(L10n.tr("Copy Image"), symbol: "photo.on.rectangle") { copyImage(card) }
                 }
-                PanelActionButton("Manage", symbol: "slider.horizontal.3") { actions.run(.settings(.codex)) }
+                PanelActionButton(L10n.tr("Manage"), symbol: "slider.horizontal.3") { actions.run(.settings(.codex)) }
             }
         }
     }
@@ -529,6 +542,8 @@ struct StatusPanelView: View {
             .frame(width: StatusPanelController.width)
             .background(Color(nsColor: .windowBackgroundColor))
             .environment(\.colorScheme, NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .dark : .light)
+            .environment(\.locale, L10n.locale)
+            .environment(\.layoutDirection, L10n.isRightToLeft ? .rightToLeft : .leftToRight)
         let renderer = ImageRenderer(content: view)
         renderer.scale = 2
         if let image = renderer.nsImage { actions.run(.copyImage(image)) }
@@ -541,13 +556,13 @@ struct StatusPanelView: View {
                 .foregroundStyle(.tertiary)
                 .padding(.leading, 4)
             Spacer()
-            PanelIconButton(showsUsed ? "Show what's left" : "Show what's used",
+            PanelIconButton(showsUsed ? L10n.tr("Show what's left") : L10n.tr("Show what's used"),
                             symbol: showsUsed ? "chart.bar.fill" : "chart.bar") { showsUsed.toggle() }
-            PanelIconButton(hidePersonal ? "Show email addresses" : "Hide email addresses",
+            PanelIconButton(hidePersonal ? L10n.tr("Show email addresses") : L10n.tr("Hide email addresses"),
                             symbol: hidePersonal ? "eye.slash" : "eye") { hidePersonal.toggle() }
-            PanelIconButton("Settings (⌘,)", symbol: "gearshape") { actions.run(.settings(.general)) }
+            PanelIconButton(L10n.tr("Settings (⌘,)"), symbol: "gearshape") { actions.run(.settings(.general)) }
                 .keyboardShortcut(",")
-            PanelIconButton("Quit Agent Profiles (⌘Q)", symbol: "power") { actions.run(.quit) }
+            PanelIconButton(L10n.tr("Quit Agent Profiles (⌘Q)"), symbol: "power") { actions.run(.quit) }
                 .keyboardShortcut("q")
         }
         .padding(.top, 2)

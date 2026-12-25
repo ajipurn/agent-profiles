@@ -1,3 +1,4 @@
+import AgentLocalization
 import Foundation
 import AgentUI
 
@@ -28,9 +29,9 @@ enum MenuBarMetric: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .session: "Session"
-        case .weekly: "Weekly"
-        case .tighter: "Whichever is lower"
+        case .session: L10n.tr("Session")
+        case .weekly: L10n.tr("Weekly")
+        case .tighter: L10n.tr("Whichever is lower")
         }
     }
 

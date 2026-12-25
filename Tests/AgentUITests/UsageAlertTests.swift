@@ -1,4 +1,5 @@
 import Foundation
+import AgentLocalization
 import Testing
 @testable import AgentUI
 
@@ -98,11 +99,11 @@ import Testing
         #expect(UsageFormat.shortReset(now.addingTimeInterval(2 * 3600 + 13 * 60 + 30), now: now, clock: false) == "2h 13m")
         #expect(UsageFormat.shortReset(now.addingTimeInterval(4 * 86_400 + 2 * 3600), now: now, clock: false) == "4d 2h")
         let soon = now.addingTimeInterval(23 * 3600)
-        #expect(UsageFormat.shortReset(soon, now: now, clock: true) == soon.formatted(date: .omitted, time: .shortened))
+        #expect(UsageFormat.shortReset(soon, now: now, clock: true) == soon.formatted(.dateTime.hour().minute().locale(L10n.locale)))
         let thisWeek = now.addingTimeInterval(4 * 86_400)
-        #expect(UsageFormat.shortReset(thisWeek, now: now, clock: true) == thisWeek.formatted(.dateTime.weekday(.abbreviated)))
+        #expect(UsageFormat.shortReset(thisWeek, now: now, clock: true) == thisWeek.formatted(.dateTime.weekday(.abbreviated).locale(L10n.locale)))
         let later = now.addingTimeInterval(20 * 86_400)
-        #expect(UsageFormat.shortReset(later, now: now, clock: true) == later.formatted(.dateTime.month(.abbreviated).day()))
+        #expect(UsageFormat.shortReset(later, now: now, clock: true) == later.formatted(.dateTime.month(.abbreviated).day().locale(L10n.locale)))
     }
 
     @Test func accountUsableIsTheTighterWindow() {

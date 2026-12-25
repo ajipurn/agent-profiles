@@ -1,3 +1,4 @@
+import AgentLocalization
 import Foundation
 
 /// One usage limit window as the menu shows it ("Session", "Weekly").
@@ -15,11 +16,26 @@ public struct UsageLimit: Equatable, Sendable, Identifiable {
     /// because that report is too old to say what's left now.
     public var lastSeen: Double?
 
-    public var id: String { fullTitle }
+    public var id: String { group.map { "\($0) · \(title)" } ?? title }
 
     /// The title with its group, for places without the heading
     /// (notifications, tooltips): "Gemini Models · Weekly limit".
-    public var fullTitle: String { group.map { "\($0) · \(title)" } ?? title }
+    public var fullTitle: String { group.map { "\(L10n.tr($0)) · \(displayTitle)" } ?? displayTitle }
+
+    /// Localize only for display; `title` remains the stable identifier used
+    /// by grouping, stored readings, and session/weekly lookups.
+    public var displayTitle: String {
+        if title.hasPrefix("Weekly · ") {
+            return L10n.tr("Weekly · %@", String(title.dropFirst("Weekly · ".count)))
+        }
+        if title.hasSuffix(" limit") {
+            let window = String(title.dropLast(" limit".count))
+            if let unit = window.last, "mhd".contains(unit), Int(window.dropLast()) != nil {
+                return L10n.tr("%@ limit", UsageFormat.windowLabel(window))
+            }
+        }
+        return L10n.tr(title)
+    }
 
     public init(title: String, remaining: Double?, resetsAt: Date? = nil, window: TimeInterval? = nil,
                 group: String? = nil, lastSeen: Double? = nil) {
@@ -263,13 +279,13 @@ public enum UsageDisplay {
 public enum UsageFormat {
     /// What an account without limits shows instead of its windows, and its
     /// short form where a percentage would go.
-    public static let noLimit = "No limit"
+    public static let noLimit = L10n.tr("No limit")
     public static let noLimitSymbol = "∞"
 
     /// "Resets in 3h 53m", or nil when no reset is pending.
     public static func resetText(_ date: Date?, now: Date = Date()) -> String? {
         guard let date, date > now else { return nil }
-        return "Resets in " + duration(date.timeIntervalSince(now))
+        return L10n.tr("Resets in %@", duration(date.timeIntervalSince(now)))
     }
 
     /// "Resets in 3h 53m", or with `clock` "Resets 3:40 PM", "Resets Fri 9:00 AM",
@@ -277,19 +293,19 @@ public enum UsageFormat {
     public static func resetText(_ date: Date?, now: Date = Date(), clock: Bool) -> String? {
         guard clock else { return resetText(date, now: now) }
         guard let date, date > now else { return nil }
-        return "Resets " + clockText(date, now: now)
+        return L10n.tr("Resets %@", clockText(date, now: now))
     }
 
     static func clockText(_ date: Date, now: Date, calendar: Calendar = .current) -> String {
-        let time = date.formatted(date: .omitted, time: .shortened)
+        let time = date.formatted(.dateTime.hour().minute().locale(L10n.locale))
         if calendar.isDate(date, inSameDayAs: now) { return time }
         if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now), calendar.isDate(date, inSameDayAs: tomorrow) {
-            return "tomorrow " + time
+            return L10n.tr("tomorrow %@", time)
         }
         if date.timeIntervalSince(now) < 6 * 86_400 {
-            return date.formatted(.dateTime.weekday(.abbreviated)) + " " + time
+            return date.formatted(.dateTime.weekday(.abbreviated).locale(L10n.locale)) + " " + time
         }
-        return date.formatted(.dateTime.month(.abbreviated).day())
+        return date.formatted(.dateTime.month(.abbreviated).day().locale(L10n.locale))
     }
 
     /// A reset short enough for an account row: "2h 13m", "4d 2h", or with
@@ -298,21 +314,35 @@ public enum UsageFormat {
     public static func shortReset(_ date: Date, now: Date = Date(), clock: Bool) -> String {
         let ahead = date.timeIntervalSince(now)
         guard clock else { return duration(ahead) }
-        if ahead < 86_400 { return date.formatted(date: .omitted, time: .shortened) }
-        if ahead < 6 * 86_400 { return date.formatted(.dateTime.weekday(.abbreviated)) }
-        return date.formatted(.dateTime.month(.abbreviated).day())
+        if ahead < 86_400 { return date.formatted(.dateTime.hour().minute().locale(L10n.locale)) }
+        if ahead < 6 * 86_400 { return date.formatted(.dateTime.weekday(.abbreviated).locale(L10n.locale)) }
+        return date.formatted(.dateTime.month(.abbreviated).day().locale(L10n.locale))
+    }
+
+    /// Localized presentation of a compact protocol label, keeping the
+    /// original label available for the core's comparisons and storage.
+    public static func windowLabel(_ label: String) -> String {
+        if let unit = label.last, let value = Int(label.dropLast()) {
+            switch unit {
+            case "m": return L10n.tr("%dm", value)
+            case "h": return L10n.tr("%dh", value)
+            case "d": return L10n.tr("%dd", value)
+            default: break
+            }
+        }
+        return L10n.tr(label)
     }
 
     /// "58% left" or, showing used, "42% used".
     public static func share(_ remaining: Double?, showsUsed: Bool) -> String {
-        guard let remaining else { return "No data yet" }
-        return showsUsed ? "\(percent(100 - remaining)) used" : "\(percent(remaining)) left"
+        guard let remaining else { return L10n.tr("No data yet") }
+        return showsUsed ? L10n.tr("%@ used", percent(100 - remaining)) : L10n.tr("%@ left", percent(remaining))
     }
 
     /// A limit's share, or for a report too old to trust "Unknown · was 58% left".
     public static func share(_ limit: UsageLimit, showsUsed: Bool) -> String {
         if limit.remaining == nil, let lastSeen = limit.lastSeen {
-            return "Unknown · was " + share(lastSeen, showsUsed: showsUsed)
+            return L10n.tr("Unknown · was %@", share(lastSeen, showsUsed: showsUsed))
         }
         return share(limit.remaining, showsUsed: showsUsed)
     }
@@ -330,30 +360,33 @@ public enum UsageFormat {
 
     /// "Updated just now" / "Updated 5m ago" / "Updated 3d ago".
     public static func updatedText(_ date: Date?, now: Date = Date()) -> String {
-        guard let date else { return "Not updated yet" }
+        guard let date else { return L10n.tr("Not updated yet") }
         let seconds = now.timeIntervalSince(date)
-        return seconds < 60 ? "Updated just now" : "Updated \(duration(seconds)) ago"
+        return seconds < 60 ? L10n.tr("Updated just now") : L10n.tr("Updated %@ ago", duration(seconds))
     }
 
     /// "42m", "3h 53m", "3d 20h", "<1m".
     public static func duration(_ interval: TimeInterval) -> String {
         let minutes = Int(max(0, interval) / 60)
-        if minutes < 1 { return "<1m" }
-        if minutes < 60 { return "\(minutes)m" }
+        if minutes < 1 { return L10n.tr("<1m") }
+        if minutes < 60 { return L10n.tr("%dm", minutes) }
         let hours = minutes / 60
-        if hours < 24 { return minutes % 60 == 0 ? "\(hours)h" : "\(hours)h \(minutes % 60)m" }
-        return hours % 24 == 0 ? "\(hours / 24)d" : "\(hours / 24)d \(hours % 24)h"
+        if hours < 24 {
+            return minutes % 60 == 0 ? L10n.tr("%dh", hours) : L10n.tr("%dh %dm", hours, minutes % 60)
+        }
+        return hours % 24 == 0 ? L10n.tr("%dd", hours / 24) : L10n.tr("%dd %dh", hours / 24, hours % 24)
     }
 
     /// "Limit in 3h 5m" / "Limit reached".
     public static func limitText(_ date: Date?, now: Date = Date()) -> String {
-        guard let date, date > now else { return "Limit reached" }
-        return "Limit in " + duration(date.timeIntervalSince(now))
+        guard let date, date > now else { return L10n.tr("Limit reached") }
+        return L10n.tr("Limit in %@", duration(date.timeIntervalSince(now)))
     }
 
     /// "$12.40" in the given ISO currency.
     public static func money(_ value: Double, currency: String = "USD") -> String {
-        value.formatted(.currency(code: currency).locale(Locale(identifier: "en_US")))
+        let locale = L10n.language == .hebrew ? L10n.locale : Locale(identifier: "en_US")
+        return value.formatted(.currency(code: currency).locale(locale))
     }
 
     public static func percent(_ value: Double?) -> String {

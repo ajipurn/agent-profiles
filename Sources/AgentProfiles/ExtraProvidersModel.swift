@@ -1,3 +1,4 @@
+import AgentLocalization
 import Foundation
 import AgentUI
 import ProvidersCore
@@ -116,9 +117,9 @@ final class ExtraProvidersModel: ObservableObject {
             card.subtitle = UsageFormat.updatedText(snapshot.fetchedAt)
             card.limits = Self.limits(snapshot)
             card.details = snapshot.details.map { UsageDetail(title: $0.title, value: $0.value, used: $0.usedPercent) }
-            if card.limits.isEmpty, card.details.isEmpty { card.placeholder = "No usage limits reported." }
+            if card.limits.isEmpty, card.details.isEmpty { card.placeholder = L10n.tr("No usage limits reported.") }
         } else if state.isLoading || state.error == nil {
-            card.placeholder = "Loading usage…"
+            card.placeholder = L10n.tr("Loading usage…")
         }
         if let error = state.error {
             card.notice = error

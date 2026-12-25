@@ -1,3 +1,4 @@
+import AgentLocalization
 import Foundation
 import PlatformSupport
 
@@ -59,10 +60,10 @@ public enum AntigravityAccountError: Error, Equatable, LocalizedError {
 
     public var errorDescription: String? {
         switch self {
-        case .unknownAccount: "That Antigravity account isn't saved any more."
-        case .unknownSignIn: "Antigravity's sign-in doesn't say which Google account it belongs to."
-        case .appStillRunning: "Antigravity didn't quit, so its sign-in was left as it was."
-        case .appMissing: "The Antigravity app isn't installed, so there is nowhere to sign in."
+        case .unknownAccount: L10n.tr("That Antigravity account isn't saved any more.")
+        case .unknownSignIn: L10n.tr("Antigravity's sign-in doesn't say which Google account it belongs to.")
+        case .appStillRunning: L10n.tr("Antigravity didn't quit, so its sign-in was left as it was.")
+        case .appMissing: L10n.tr("The Antigravity app isn't installed, so there is nowhere to sign in.")
         }
     }
 }

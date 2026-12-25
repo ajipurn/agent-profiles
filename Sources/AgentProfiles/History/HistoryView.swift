@@ -1,4 +1,5 @@
 import SwiftUI
+import AgentLocalization
 import Charts
 import UsageHistoryCore
 
@@ -54,10 +55,9 @@ struct HistoryView: View {
             controls
             if lines.isEmpty {
                 ContentUnavailableView {
-                    Label("No history yet", systemImage: "chart.xyaxis.line")
+                    Label(L10n.tr("No history yet"), systemImage: "chart.xyaxis.line")
                 } description: {
-                    Text("Agent Profiles keeps a reading every ten minutes at most while it runs and "
-                         + (provider == .claude ? "Claude Desktop" : "Codex") + " reports usage. Check back in a few hours.")
+                    Text(L10n.tr("Agent Profiles keeps a reading every ten minutes at most while it runs and %@ reports usage. Check back in a few hours.", provider == .claude ? "Claude Desktop" : "Codex"))
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -65,7 +65,7 @@ struct HistoryView: View {
                     .frame(minHeight: 240)
                 table(lines)
             }
-            Text("The used share of each limit, as Claude and Codex reported it. Gaps are times nothing was reported. Readings stay on this Mac for 30 days.")
+            Text(L10n.tr("The used share of each limit, as Claude and Codex reported it. Gaps are times nothing was reported. Readings stay on this Mac for 30 days."))
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
@@ -81,17 +81,17 @@ struct HistoryView: View {
 
     private var controls: some View {
         HStack(spacing: 12) {
-            Picker("Provider", selection: $provider) {
+            Picker(L10n.tr("Provider"), selection: $provider) {
                 Text("Claude").tag(UsageSample.Provider.claude)
                 Text("Codex").tag(UsageSample.Provider.codex)
             }
-            Picker("Limit", selection: $window) {
-                Text("Weekly").tag(UsageWindowKind.weekly)
-                Text("Session").tag(UsageWindowKind.session)
+            Picker(L10n.tr("Limit"), selection: $window) {
+                Text(L10n.tr("Weekly")).tag(UsageWindowKind.weekly)
+                Text(L10n.tr("Session")).tag(UsageWindowKind.session)
             }
-            Picker("Range", selection: $days) {
-                Text("7 Days").tag(7)
-                Text("30 Days").tag(30)
+            Picker(L10n.tr("Range"), selection: $days) {
+                Text(L10n.tr("7 Days")).tag(7)
+                Text(L10n.tr("30 Days")).tag(30)
             }
         }
         .pickerStyle(.segmented)
@@ -122,7 +122,7 @@ struct HistoryView: View {
     /// A Claude profile keeps its name; a removed Codex account is told
     /// apart by the start of its id.
     private func removedName(_ account: String) -> String {
-        provider == .claude ? account : "Removed account " + account.prefix(4)
+        provider == .claude ? account : L10n.tr("Removed account %@", String(account.prefix(4)))
     }
 
     private func points(_ lines: [Line]) -> [Point] {
@@ -143,12 +143,12 @@ struct HistoryView: View {
     private func chart(_ lines: [Line]) -> some View {
         Chart {
             ForEach(points(lines)) { point in
-                LineMark(x: .value("Time", point.at), y: .value("Used", point.value), series: .value("Run", point.run))
-                    .foregroundStyle(by: .value("Account", point.name))
+                LineMark(x: .value(L10n.tr("Time"), point.at), y: .value(L10n.tr("Used"), point.value), series: .value(L10n.tr("Run"), point.run))
+                    .foregroundStyle(by: .value(L10n.tr("Account"), point.name))
                     .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
             }
             if let hovered {
-                RuleMark(x: .value("Time", hovered))
+                RuleMark(x: .value(L10n.tr("Time"), hovered))
                     .foregroundStyle(Color.secondary.opacity(0.4))
                     .lineStyle(StrokeStyle(lineWidth: 1))
                     .annotation(position: .top, spacing: 4,
@@ -195,7 +195,7 @@ struct HistoryView: View {
             Text(date, format: .dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute())
                 .foregroundStyle(.secondary)
             if rows.isEmpty {
-                Text("No reading").foregroundStyle(.secondary)
+                Text(L10n.tr("No reading")).foregroundStyle(.secondary)
             }
             ForEach(rows) { row in
                 HStack(spacing: 6) {
@@ -217,10 +217,10 @@ struct HistoryView: View {
     private func table(_ lines: [Line]) -> some View {
         Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 6) {
             GridRow {
-                Text("Account")
-                Text("Latest").gridColumnAlignment(.trailing)
-                Text("Peak").gridColumnAlignment(.trailing)
-                Text("Reached 100%").gridColumnAlignment(.trailing)
+                Text(L10n.tr("Account"))
+                Text(L10n.tr("Latest")).gridColumnAlignment(.trailing)
+                Text(L10n.tr("Peak")).gridColumnAlignment(.trailing)
+                Text(L10n.tr("Reached 100%")).gridColumnAlignment(.trailing)
             }
             .font(.caption)
             .foregroundStyle(.secondary)

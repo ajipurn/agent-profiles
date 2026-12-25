@@ -1,3 +1,4 @@
+import AgentLocalization
 import AppKit
 import Darwin
 import Foundation
@@ -165,9 +166,9 @@ final class AntigravityAccountsModel: ObservableObject {
         Task {
             do {
                 try await store.switchTo(uuid, app: app)
-                Notifier.post("Antigravity: switched to \(account.email)")
+                Notifier.post(L10n.tr("Antigravity: switched to %@", account.email))
             } catch {
-                Notifier.post("Antigravity switch failed", error.localizedDescription)
+                Notifier.post(L10n.tr("Antigravity switch failed"), error.localizedDescription)
             }
             isBusy = false
             await reload()
@@ -187,7 +188,7 @@ final class AntigravityAccountsModel: ObservableObject {
                 awaitingSignIn = true
                 watchForSignIn()
             } catch {
-                Notifier.post("Antigravity: couldn't add an account", error.localizedDescription)
+                Notifier.post(L10n.tr("Antigravity: couldn't add an account"), error.localizedDescription)
             }
             isBusy = false
             await reload()
@@ -208,7 +209,7 @@ final class AntigravityAccountsModel: ObservableObject {
             do {
                 try await store.cancelAdding(restoring: previous, app: app)
             } catch {
-                Notifier.post("Antigravity: couldn't sign the previous account in again", error.localizedDescription)
+                Notifier.post(L10n.tr("Antigravity: couldn't sign the previous account in again"), error.localizedDescription)
             }
             isBusy = false
             await reload()
@@ -226,7 +227,7 @@ final class AntigravityAccountsModel: ObservableObject {
         do {
             try store.remove(id)
         } catch {
-            Notifier.post("Antigravity: couldn't remove the account", error.localizedDescription)
+            Notifier.post(L10n.tr("Antigravity: couldn't remove the account"), error.localizedDescription)
         }
         Task { await reload() }
     }
@@ -242,8 +243,8 @@ final class AntigravityAccountsModel: ObservableObject {
                 if let account = await Task.detached(operation: { await store.finishAdding() }).value {
                     self.awaitingSignIn = false
                     self.previousAccount = nil
-                    Notifier.post("Antigravity: \(account.email) saved",
-                                  "Switch between your Antigravity accounts from the Agent Profiles panel.")
+                    Notifier.post(L10n.tr("Antigravity: %@ saved", account.email),
+                                  L10n.tr("Switch between your Antigravity accounts from the Agent Profiles panel."))
                     await self.reload()
                     self.signInChanged()
                     self.refreshUsage(force: true)

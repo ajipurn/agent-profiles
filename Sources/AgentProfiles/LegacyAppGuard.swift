@@ -1,3 +1,4 @@
+import AgentLocalization
 import AppKit
 
 /// Claude Profiles and Codex Profiles manage the same files as this app (the
@@ -20,14 +21,13 @@ enum LegacyAppGuard {
         }
         guard !running.isEmpty else { return true }
 
-        let names = running.map(\.name).joined(separator: " and ")
+        let names = running.map(\.name).joined(separator: ", ")
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "\(names) \(running.count == 1 ? "is" : "are") still running"
-        alert.informativeText = "Agent Profiles manages the same accounts. Two apps switching them "
-            + "at the same time can lose a login, so quit \(names) to continue."
-        alert.addButton(withTitle: "Quit \(names)")
-        alert.addButton(withTitle: "Cancel")
+        alert.messageText = running.count == 1 ? L10n.tr("%@ is still running", names) : L10n.tr("%@ are still running", names)
+        alert.informativeText = L10n.tr("Agent Profiles manages the same accounts. Two apps switching them at the same time can lose a login, so quit %@ to continue.", names)
+        alert.addButton(withTitle: L10n.tr("Quit %@", names))
+        alert.addButton(withTitle: L10n.tr("Cancel"))
         NSApp.activate(ignoringOtherApps: true)
         guard alert.runModal() == .alertFirstButtonReturn else { return false }
 
@@ -40,8 +40,8 @@ enum LegacyAppGuard {
         }
         guard apps.allSatisfy(\.isTerminated) else {
             let failed = NSAlert()
-            failed.messageText = "\(names) did not quit"
-            failed.informativeText = "Quit it yourself, then open Agent Profiles again."
+            failed.messageText = L10n.tr("%@ did not quit", names)
+            failed.informativeText = L10n.tr("Quit it yourself, then open Agent Profiles again.")
             failed.runModal()
             return false
         }

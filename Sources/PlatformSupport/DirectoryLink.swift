@@ -115,6 +115,19 @@ public enum DirectoryLink {
         #endif
     }
 
+    /// Moves a folder to another name on the same volume, all at once or not
+    /// at all: it is never copied. On Windows it fails while a file inside
+    /// is open.
+    public static func moveFolder(_ url: URL, to destination: URL) throws {
+        #if os(Windows)
+        try Win32.rename(try Win32.path(url), to: try Win32.path(destination))
+        #else
+        guard rename(url.path, destination.path) == 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+        #endif
+    }
+
     /// `url` with its links followed.
     public static func resolvingLinks(_ url: URL) -> URL {
         #if os(Windows)

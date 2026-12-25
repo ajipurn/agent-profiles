@@ -1,4 +1,5 @@
 import SwiftUI
+import AgentLocalization
 import AppKit
 import Observation
 import UserNotifications
@@ -314,12 +315,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func reportCodexSwitch() {
         guard let pending = pendingCodexSwitch, !codex.isBusy else { return }
         pendingCodexSwitch = nil
-        let name = codex.accountName(pending) ?? "the account"
+        let name = codex.accountName(pending) ?? L10n.tr("the account")
         if codex.activeAccountID == pending {
-            Notifier.post("Codex: switched to \(name)",
-                          codex.restartsChatGPT ? "" : "Restart ChatGPT to use it there.")
+            Notifier.post(L10n.tr("Codex: switched to %@", name),
+                          codex.restartsChatGPT ? "" : L10n.tr("Restart ChatGPT to use it there."))
         } else if let error = codex.lastError {
-            Notifier.post("Codex switch failed", error)
+            Notifier.post(L10n.tr("Codex switch failed"), error)
         }
     }
 
@@ -386,28 +387,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 showSettings(name.flatMap(SettingsPane.init) ?? (url.scheme == "claudeprofiles" ? .claude : .general))
             case "claude":
                 guard let name, state.allProfiles.contains(name) else {
-                    Notifier.post("Unknown profile", "No Claude profile named “\(name ?? "?")”.")
+                    Notifier.post(L10n.tr("Unknown profile"), L10n.tr("No Claude profile named “%@”.", name ?? "?"))
                     continue
                 }
                 if name != state.activeProfile { state.switchTo(name) }
             case "claude-cli":
                 guard let name else { continue }
-                if name == "Default" {
+                if name == CLIProfileManager.desktopChoice {
+                    state.followDesktopInCLI()
+                } else if name == "Default" {
                     state.switchCLI(nil)
                 } else if state.allProfiles.contains(name) {
                     state.switchCLI(name)
                 } else {
-                    Notifier.post("Unknown profile", "No Claude profile named “\(name)”.")
+                    Notifier.post(L10n.tr("Unknown profile"), L10n.tr("No Claude profile named “%@”.", name))
                 }
             case "codex":
                 guard let name, let id = codex.accountID(matching: name) else {
-                    Notifier.post("Unknown account", "No Codex account named “\(name ?? "?")”.")
+                    Notifier.post(L10n.tr("Unknown account"), L10n.tr("No Codex account named “%@”.", name ?? "?"))
                     continue
                 }
                 switchCodex(id)
             case "antigravity":
                 guard let name, let id = antigravity.accountID(matching: name) else {
-                    Notifier.post("Unknown account", "No saved Antigravity account “\(name ?? "?")”.")
+                    Notifier.post(L10n.tr("Unknown account"), L10n.tr("No saved Antigravity account “%@”.", name ?? "?"))
                     continue
                 }
                 antigravity.switchTo(id)
@@ -440,10 +443,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return
         }
         let menu = NSMenu()
-        menu.addItem(QuickMenuItem("Settings…", key: ",") { [weak self] in self?.showSettings(.general) })
-        menu.addItem(QuickMenuItem("Check for Updates…") { [weak self] in self?.updates.checkForUpdates() })
+        menu.userInterfaceLayoutDirection = L10n.isRightToLeft ? .rightToLeft : .leftToRight
+        menu.addItem(QuickMenuItem(L10n.tr("Settings…"), key: ",") { [weak self] in self?.showSettings(.general) })
+        menu.addItem(QuickMenuItem(L10n.tr("Check for Updates…")) { [weak self] in self?.updates.checkForUpdates() })
         menu.addItem(.separator())
-        menu.addItem(QuickMenuItem("Quit Agent Profiles", key: "q") { NSApp.terminate(nil) })
+        menu.addItem(QuickMenuItem(L10n.tr("Quit Agent Profiles"), key: "q") { NSApp.terminate(nil) })
         // Attached only for this click, so a left click keeps opening the panel.
         statusItem.menu = menu
         statusItem.button?.performClick(nil)
@@ -457,9 +461,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         button.toolTip = statusTooltip()
         if state.isSwitching || (codex.isBusy && !codex.pendingNewLogin) {
             button.image = NSImage(systemSymbolName: "arrow.triangle.2.circlepath",
-                                   accessibilityDescription: "Switching")
+                                   accessibilityDescription: L10n.tr("Switching"))
             button.title = ""
-            button.toolTip = "Switching accounts…"
+            button.toolTip = L10n.tr("Switching accounts…")
             return
         }
         let card: UsageCardModel
@@ -498,26 +502,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         var lines = ["Agent Profiles"]
         if state.mode == .ready, let active = state.activeProfile {
             if let provider = state.thirdPartyProviders[active] {
-                lines.append("Claude: \(active) — no limit on \(provider.name)")
+                lines.append(L10n.tr("Claude: %@ — no limit on %@", active, provider.name))
             } else if let usage = state.usage[active] {
                 lines.append("Claude: \(active)\n\(usage.tooltip)")
             } else {
-                lines.append("Claude: \(active) — no usage data yet")
+                lines.append(L10n.tr("Claude: %@ — no usage data yet", active))
             }
         } else {
-            lines.append("Claude: not set up")
+            lines.append(L10n.tr("Claude: not set up"))
         }
         if codex.live?.file != nil {
             var line = "Codex: \(codex.currentTitle)"
             if let remaining = codex.cardModel.sessionRemaining {
-                line += " — \(UsageFormat.percent(remaining)) of session left"
+                line += L10n.tr(" — %@ of session left", UsageFormat.percent(remaining))
             }
             lines.append(line)
         } else {
-            lines.append("Codex: not signed in")
+            lines.append(L10n.tr("Codex: not signed in"))
         }
         if let extra = displayedExtra, let windows = extras.states[extra.id]?.snapshot?.primaryWindows, !windows.isEmpty {
-            let parts = windows.map { "\(UsageFormat.percent($0.remainingPercent)) of \($0.title.lowercased()) left" }
+            let parts = windows.map { L10n.tr("%@ of %@ left", UsageFormat.percent($0.remainingPercent), L10n.tr($0.title)) }
             lines.append("\(extra.name): " + parts.joined(separator: ", "))
         }
         return lines.joined(separator: "\n")
@@ -531,9 +535,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if let pane { UserDefaults.standard.set(pane.rawValue, forKey: SettingsPane.storageKey) }
         if settingsWindow == nil {
             let host = NSHostingController(rootView: SettingsView(claude: state, codex: codex, providers: extras,
-                                                                  antigravity: antigravity, updates: updates, history: history))
+                                                                  antigravity: antigravity, updates: updates, history: history)
+                .environment(\.locale, L10n.locale)
+                .environment(\.layoutDirection, L10n.isRightToLeft ? .rightToLeft : .leftToRight))
             let window = NSWindow(contentViewController: host)
-            window.title = "Agent Profiles Settings"
+            window.title = L10n.tr("Agent Profiles Settings")
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
             window.toolbarStyle = .unified
             window.isReleasedWhenClosed = false
