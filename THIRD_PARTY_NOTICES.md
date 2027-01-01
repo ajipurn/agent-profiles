@@ -182,7 +182,8 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 The Claude, Codex, Gemini, GitHub Copilot, Cursor, Grok and Antigravity marks
 are path data from Lobe Icons (https://github.com/lobehub/lobe-icons), redrawn
-in `Sources/AgentUI/ProviderLogo.swift`.
+in `Sources/AgentUI/ProviderLogo.swift` and, for the Windows tray,
+`windows/AgentProfiles.Windows/LogoPaths.cs`.
 The logos themselves remain trademarks of their owners.
 
 ```text

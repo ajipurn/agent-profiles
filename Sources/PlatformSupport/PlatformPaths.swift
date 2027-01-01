@@ -23,4 +23,24 @@ public enum PlatformPaths {
     public static func appData(home: URL) -> URL {
         home.appendingPathComponent(appDataRelativePath, isDirectory: true)
     }
+
+    /// Windows' `%LOCALAPPDATA%` (`AppData/Local`) under `home`; nil elsewhere.
+    /// Claude Desktop for Windows keeps its data there since late 2026.
+    public static func localAppData(home: URL) -> URL? {
+        #if os(Windows)
+        home.appendingPathComponent("AppData/Local", isDirectory: true)
+        #else
+        nil
+        #endif
+    }
+
+    /// The path native APIs (SQLite, Win32) take: "C:\dir\name" on Windows,
+    /// where `URL.path` may spell it "/C:/dir/name".
+    public static func nativePath(_ url: URL) -> String? {
+        #if os(Windows)
+        try? Win32.path(url)
+        #else
+        url.path
+        #endif
+    }
 }

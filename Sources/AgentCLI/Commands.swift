@@ -2,6 +2,7 @@ import Foundation
 import ClaudeProfilesCore
 import CodexProfilesCore
 import UsageCostCore
+import UsageHistoryCore
 
 struct Commands {
     let context: CLI.Context
@@ -24,7 +25,10 @@ struct Commands {
         if json {
             return emit([
                 "claude": ["profile": orNull(desktop), "usage": orNull(usage?.json),
-                           "provider": orNull(provider.map(\.jsonID))] as [String: Any],
+                           "provider": orNull(provider.map(\.jsonID)),
+                           "sharedHistory": claude.sharedHistoryEnabled,
+                           // master: the list is whole; linked/detached: it needs a relink
+                           "sharedHistoryState": sharedHistoryState] as [String: Any],
                 // null is the default account, the plain ~/.claude
                 "claudeCode": ["profile": orNull(code)] as [String: Any],
                 "codex": ["signedIn": account.signedIn, "account": orNull(account.report?.json)] as [String: Any],
@@ -37,6 +41,15 @@ struct Commands {
             row(.claudeCLI, code ?? "default"),
             row(.codex, account.text),
         ].joined(separator: "\n"))
+    }
+
+    var sharedHistoryState: String {
+        switch claude.liveOrgState() {
+        case .unknown: "unknown"
+        case .master: "master"
+        case .linked: "linked"
+        case .detached: "detached"
+        }
     }
 
     /// The live Codex login, by the saved account it matches.
@@ -96,21 +109,50 @@ struct Commands {
 
     // MARK: - usage
 
-    func usage(_ only: Provider?) async throws {
+    /// `allCodex` also fetches every saved Codex account, as the menu does.
+    /// `record` appends the readings to the usage history the app keeps, for
+    /// a host that has no Mac app recording them (the Windows tray).
+    /// `live` asks Anthropic for Claude's numbers where Claude's sign-in allows
+    /// (Windows; see ClaudeLiveUsage), and the newer of those and the cached
+    /// ones wins; `now` asks again without the usual wait (the Refresh button).
+    func usage(_ only: Provider?, allCodex: Bool = false, record: Bool = false,
+               live: Bool = false, now askNow: Bool = false) async throws {
         guard only != .claudeCLI else {
             throw CLIError.usage("Claude Code shares its account's usage with Claude Desktop; use usage claude")
         }
         let now = Date()
         var objects: [String: Any] = [:]
         var sections: [String] = []
+        var samples: [UsageSample] = []
         if only != .codex {
+            let active = claude.activeProfile()
             // A profile on a provider is billed per use: no limits to report.
-            let reports = claude.ordered(claude.profiles()).map { name in
+            var usages = claude.ordered(claude.profiles()).map { name in
                 let provider = claude.thirdPartyProvider(profile: name)
-                return (name, provider, provider != nil ? nil : claude.usage(profile: name).map { ClaudeUsageReport($0, now: now) })
+                return (name, provider, provider != nil ? nil : claude.usage(profile: name))
             }
+            // Nothing set up yet (Windows): the account signed in, under no
+            // name, so its limits show as the Mac app's first profile does.
+            let unnamed = usages.isEmpty && !claude.signedInDirs().isEmpty
+            if unnamed { usages = [("", nil, claude.signedInUsage())] }
+            if live {
+                let manager = claude
+                let fresh = await ClaudeLiveUsage(home: context.home)
+                    .usage(profiles: usages.filter { $0.1 == nil }.map(\.0), manager: manager, force: askNow, now: now)
+                usages = usages.map { name, provider, cached in
+                    guard let answer = fresh[name] else { return (name, provider, cached) }
+                    guard let cached else { return (name, provider, answer) }
+                    return (name, provider, answer.asOf >= cached.asOf ? answer : cached)
+                }
+            }
+            // The history is kept by profile name, so the unnamed account has none.
+            samples += usages.compactMap { name, _, usage in
+                name.isEmpty ? nil : usage.map { UsageSample.claude(name, $0) }
+            }
+            let reports = usages.map { name, provider, usage in (name, provider, usage.map { ClaudeUsageReport($0, now: now) }) }
             objects[Provider.claude.jsonKey] = reports.map { name, provider, usage in
-                ["name": name, "usage": orNull(usage?.json), "provider": orNull(provider.map(\.jsonID))] as [String: Any]
+                ["name": name, "active": unnamed || name == active, "usage": orNull(usage?.json),
+                 "provider": orNull(provider.map(\.jsonID))] as [String: Any]
             }
             let width = reports.map { $0.0.count }.max() ?? 0
             let lines = reports.map { name, provider, usage in
@@ -120,12 +162,64 @@ struct Commands {
             sections.append(section(only == nil ? Provider.claude.title : nil, lines))
         }
         if only != .claude {
-            let report = try await codexUsage()
-            objects[Provider.codex.jsonKey] = report.json
-            sections.append(section(only == nil ? Provider.codex.title : nil, [report.text(now: now)]))
+            var activeID: UUID?
+            var lines: [String] = []
+            do {
+                let report = try await codexUsage()
+                activeID = report.account.flatMap { UUID(uuidString: $0.id) }
+                if let activeID { samples.append(.codex(activeID, report.usage)) }
+                objects[Provider.codex.jsonKey] = report.json
+                lines.append(report.text(now: now))
+            } catch CLIError.failed(let message) where only == nil || allCodex {
+                // One provider failing leaves the other's numbers standing.
+                objects[Provider.codex.jsonKey] = ["error": message]
+                lines.append(message)
+            }
+            if allCodex {
+                let saved = await savedCodexUsage(except: activeID)
+                samples += saved.compactMap { entry in entry.usage.map { .codex(entry.profile.id, $0) } }
+                objects["codexAccounts"] = saved.map(\.json)
+                lines += saved.map { $0.text(now: now) }
+            }
+            sections.append(section(only == nil ? Provider.codex.title : nil, lines))
         }
-        if json { return emit(only.map { objects[$0.jsonKey]! } ?? objects) }
+        if record, !samples.isEmpty {
+            await UsageHistory(home: context.home).record(samples)
+        }
+        if json {
+            guard let only else { return emit(objects) }
+            // One provider is just its value, except Codex with its saved accounts.
+            if only == .codex, allCodex { return emit(objects) }
+            return emit(objects[only.jsonKey]!)
+        }
         context.output(sections.joined(separator: "\n"))
+    }
+
+    /// Saved Codex accounts other than the active one, fetched one after
+    /// another; a refreshed token is saved back unless the account changed meanwhile.
+    func savedCodexUsage(except activeID: UUID?) async -> [SavedCodexUsage] {
+        let switcher = codex
+        var results: [SavedCodexUsage] = []
+        for profile in (try? codexProfiles()) ?? [] where profile.id != activeID {
+            var entry = SavedCodexUsage(profile: profile)
+            do {
+                let snapshot = try switcher.store.loadSnapshot(profile.id)
+                guard snapshot.isChatGPTSession else {
+                    entry.error = "Signed in with an API key, which has no usage limits to show"
+                    results.append(entry)
+                    continue
+                }
+                let result = try await context.fetchCodexUsage(snapshot)
+                if let updated = result.updatedSnapshot {
+                    _ = try switcher.applyUsageRefresh(updated, replacing: snapshot, profileID: profile.id)
+                }
+                entry.usage = result.usage
+            } catch {
+                entry.error = "Usage could not be loaded: \(error.localizedDescription)"
+            }
+            results.append(entry)
+        }
+        return results
     }
 
     /// Fetched now, the way the app does it: a token refreshed on the way is
@@ -164,7 +258,22 @@ struct Commands {
             for period in CostPeriod.allCases {
                 var amounts: [String: Any] = ["total": costJSON(summary.total(period))]
                 for provider in providers { amounts[provider.rawValue] = costJSON(summary.amount(period, provider)) }
+                amounts["models"] = summary.topModels(period).map(modelJSON)
                 object[period.rawValue] = amounts
+            }
+            // The panel's daily chart: the last 30 days, oldest first, every day listed.
+            object["days"] = Day.lastDays(30).map { day, _ in
+                var entry: [String: Any] = ["date": Self.isoDay(day)]
+                var total = CostAmount()
+                for provider in providers {
+                    let amount = summary.daily[day]?[provider] ?? CostAmount()
+                    entry[provider.rawValue] = costJSON(amount)
+                    total.dollars += amount.dollars
+                    total.tokens += amount.tokens
+                }
+                entry["total"] = costJSON(total)
+                entry["models"] = summary.topModels(on: day, limit: 4).map(modelJSON)
+                return entry
             }
             return emit(object)
         }
@@ -183,6 +292,16 @@ struct Commands {
     }
 
     func costJSON(_ amount: CostAmount) -> [String: Any] { ["dollars": amount.dollars, "tokens": amount.tokens] }
+
+    func modelJSON(_ line: (CostSummary.ModelKey, CostAmount)) -> [String: Any] {
+        let (key, amount) = line
+        return ["provider": key.provider.rawValue, "model": key.model, "dollars": amount.dollars, "tokens": amount.tokens]
+    }
+
+    /// "2026-12-21" for a yyyymmdd day.
+    static func isoDay(_ day: Day) -> String {
+        String(format: "%04d-%02d-%02d", day.value / 10_000, day.value / 100 % 100, day.value % 100)
+    }
 
     static func dollars(_ value: Double) -> String { String(format: "$%.2f", value) }
 

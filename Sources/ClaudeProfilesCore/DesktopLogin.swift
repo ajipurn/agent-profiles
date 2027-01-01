@@ -5,6 +5,7 @@ import FoundationNetworking
 #if canImport(CommonCrypto)
 import CommonCrypto
 #endif
+import PlatformSupport
 
 /// Claude Desktop's own sign-in, read from a profile's `config.json` so the
 /// usage numbers can be asked for live: recent Claude Desktop versions no
@@ -72,6 +73,43 @@ public enum DesktopLogin {
         }
         guard status == kCCSuccess else { return nil }
         return Data(out.prefix(moved))
+        #else
+        return nil
+        #endif
+    }
+
+    /// Claude for Windows' safeStorage key, from the `Local State` beside a
+    /// profile's `config.json`: `os_crypt.encrypted_key`, base64 of "DPAPI" and
+    /// the key sealed for this Windows user. Nil elsewhere or when it won't open.
+    public static func windowsKey(inProfileDir dir: URL) -> Data? {
+        guard let data = try? Data(contentsOf: dir.appendingPathComponent("Local State")) else { return nil }
+        return windowsKey(localState: data)
+    }
+
+    public static func windowsKey(localState: Data) -> Data? {
+        guard let json = try? JSONSerialization.jsonObject(with: localState) as? [String: Any],
+              let crypt = json["os_crypt"] as? [String: Any],
+              let encoded = crypt["encrypted_key"] as? String,
+              let raw = Data(base64Encoded: encoded), raw.starts(with: Array("DPAPI".utf8))
+        else { return nil }
+        #if os(Windows)
+        guard let key = WindowsSafeStorage.unprotect(Data(raw.dropFirst(5))), key.count == 32 else { return nil }
+        return key
+        #else
+        return nil
+        #endif
+    }
+
+    /// Opens a safeStorage value on Windows: base64 of "v10", a 12-byte nonce,
+    /// the AES-256-GCM ciphertext and its 16-byte tag, under the `Local State` key.
+    public static func decrypt(_ base64: String, windowsKey key: Data) -> Data? {
+        #if os(Windows)
+        guard let raw = Data(base64Encoded: base64), raw.starts(with: Array("v10".utf8)) else { return nil }
+        let body = Data(raw.dropFirst(3))
+        let nonceSize = WindowsSafeStorage.nonceSize, tagSize = WindowsSafeStorage.tagSize
+        guard body.count > nonceSize + tagSize else { return nil }
+        return WindowsSafeStorage.open(Data(body.dropFirst(nonceSize).dropLast(tagSize)), key: key,
+                                       nonce: Data(body.prefix(nonceSize)), tag: Data(body.suffix(tagSize)))
         #else
         return nil
         #endif

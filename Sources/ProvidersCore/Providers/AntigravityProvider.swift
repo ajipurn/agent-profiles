@@ -14,7 +14,8 @@ import PlatformSupport
 /// Plan and account always come from Cloud Code, with the Google sign-in that
 /// the Antigravity app and the `agy` CLI share. On macOS they keep it in the login Keychain
 /// (go-keyring, service `gemini`, account `antigravity`), read through
-/// `/usr/bin/security`, which the item trusts, so there is no prompt.
+/// `/usr/bin/security`, which the item trusts, so there is no prompt. On
+/// Windows go-keyring keeps it in Credential Manager (`gemini:antigravity`).
 /// Elsewhere, and where no keyring is available, `agy` keeps it in
 /// `~/.gemini/antigravity-cli/antigravity-oauth-token`.
 ///
@@ -308,6 +309,23 @@ public struct AntigravityProvider: UsageProvider {
             paths.forEach(add)
             return urls
         }
+        #if os(Windows)
+        // agy installs to %LOCALAPPDATA%\agy\bin, the app to %LOCALAPPDATA%\Programs\antigravity.
+        let localAppData = PlatformPaths.localAppData(home: environment.home)
+        let windowsPath = (environment.variables["PATH"] ?? environment.variables["Path"] ?? "").split(separator: ";")
+            .map { URL(fileURLWithPath: String($0), isDirectory: true) }
+        let agyBin = localAppData.map { [$0.appendingPathComponent("agy/bin", isDirectory: true)] } ?? []
+        for directory in windowsPath + agyBin {
+            add(directory.appendingPathComponent("agy.exe"))
+        }
+        for app in ["antigravity", "Antigravity IDE"] {
+            guard let localAppData else { break }
+            let resources = localAppData.appendingPathComponent("Programs/\(app)/resources", isDirectory: true)
+            add(resources.appendingPathComponent("bin/language_server.exe"))
+            add(resources.appendingPathComponent("app/extensions/antigravity/bin/language_server_windows_x64.exe"))
+            add(resources.appendingPathComponent("app/out/main.js"))
+        }
+        #else
         let pathDirectories = (environment.variables["PATH"] ?? "").split(separator: ":").map(String.init)
             .filter { $0.hasPrefix("/") }.map { URL(fileURLWithPath: $0, isDirectory: true) }
         let binDirectories = pathDirectories + [
@@ -334,6 +352,7 @@ public struct AntigravityProvider: UsageProvider {
                 for file in bundleFiles { add(root.appendingPathComponent(app).appendingPathComponent(file)) }
             }
         }
+        #endif
         return urls
     }
 
