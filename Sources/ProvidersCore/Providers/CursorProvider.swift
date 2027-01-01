@@ -10,34 +10,50 @@ import PlatformSupport
 /// Cursor plan usage from cursor.com's dashboard API, signed in with the
 /// session the Cursor app keeps in its global state database
 /// (`cursorAuth/accessToken`), or the one `cursor-agent login` leaves in
-/// `~/.config/cursor/auth.json`. Browser cookies and tokens Cursor encrypts
-/// with its Keychain key are not read (both prompt). The session is never
-/// refreshed here: Cursor renews its own.
+/// `~/.config/cursor/auth.json`. Cursor 3.27 seals that token with the
+/// "Cursor Safe Storage" Keychain password (macOS asks the first time).
+/// Browser cookies are not read. The session is never refreshed here:
+/// Cursor renews its own.
 public struct CursorProvider: UsageProvider {
     public let id = "cursor"
     public let name = "Cursor"
     public let brandHex = "#F54E00"
     public let symbol = "cursorarrow"
+    /// Cursor.app and Grok Build.app share this production bundle ID.
+    public let appBundleIDs = ["com.todesktop.230313mzl4w4u92"]
     public var dashboardURL: URL? { URL(string: "https://cursor.com/dashboard?tab=usage") }
     public var statusPageURL: URL? { URL(string: "https://status.cursor.com") }
 
+    /// The Safe Storage password. Nil means the login Keychain; tests set it.
+    var safeStoragePassword: (@Sendable () -> Data?)?
+
     public init() {}
 
+    init(safeStoragePassword: @escaping @Sendable () -> Data?) {
+        self.safeStoragePassword = safeStoragePassword
+    }
+
     public func isSignedIn(in environment: ProviderEnvironment) -> Bool {
-        !Self.storedTokens(in: environment).isEmpty
+        !Self.rawTokens(in: environment).isEmpty
     }
 
     public func fetch(in environment: ProviderEnvironment) async throws -> ProviderSnapshot {
-        let tokens = Self.storedTokens(in: environment)
-        guard !tokens.isEmpty else {
+        let raw = Self.rawTokens(in: environment)
+        guard !raw.isEmpty else {
             throw ProviderFetchError.notSignedIn("No Cursor sign-in found. Open Cursor and sign in, or run `cursor-agent login`.")
         }
-        let readable = tokens.filter { !$0.hasPrefix("cursor-safe-storage:") }
-        guard !readable.isEmpty else {
+        let password = safeStoragePassword ?? { CursorSafeStorage.cachedPassword() }
+        let sealed = raw.filter(CursorSafeStorage.isSealed)
+        if !sealed.isEmpty, sealed.count == raw.count, password() == nil {
             throw ProviderFetchError.unsupported(
-                "Cursor keeps this sign-in encrypted with a Keychain key, which Agent Profiles doesn't read.")
+                "Allow Agent Profiles to use \"Cursor Safe Storage\" in Keychain so it can read Cursor's sign-in.")
         }
-        let sessions = readable.compactMap(Session.init(token:))
+        let tokens = raw.compactMap { token -> String? in
+            guard CursorSafeStorage.isSealed(token) else { return token }
+            guard let password = password() else { return nil }
+            return CursorSafeStorage.open(token, password: password)
+        }
+        let sessions = tokens.compactMap(Session.init(token:))
         guard !sessions.isEmpty else {
             throw ProviderFetchError.notSignedIn("Cursor's saved sign-in couldn't be read. Sign in to Cursor again.")
         }
@@ -101,8 +117,8 @@ public struct CursorProvider: UsageProvider {
         return environment.home.appendingPathComponent(".config/cursor/auth.json")
     }
 
-    /// The Cursor app's token, then cursor-agent's, as stored.
-    static func storedTokens(in environment: ProviderEnvironment) -> [String] {
+    /// The Cursor app's token, then cursor-agent's, as stored (sealed or plain).
+    static func rawTokens(in environment: ProviderEnvironment) -> [String] {
         var tokens: [String] = []
         if let token = CursorStateDatabase.accessToken(at: stateDatabaseURL(environment)) {
             tokens.append(token)
@@ -114,6 +130,15 @@ public struct CursorProvider: UsageProvider {
         return tokens
     }
 
+    /// Opened tokens, for tests that check what the database holds.
+    static func storedTokens(in environment: ProviderEnvironment, password: Data? = nil) -> [String] {
+        rawTokens(in: environment).compactMap { token in
+            guard CursorSafeStorage.isSealed(token) else { return token }
+            guard let password else { return token }
+            return CursorSafeStorage.open(token, password: password)
+        }
+    }
+
     // MARK: - Requests
 
     static let baseURL = URL(string: "https://cursor.com")!
@@ -122,15 +147,21 @@ public struct CursorProvider: UsageProvider {
         let cookie = ["Cookie": session.cookie]
         let summaryRequest = ProviderHTTP.request(baseURL.appendingPathComponent("api/usage-summary"), headers: cookie)
         let meRequest = ProviderHTTP.request(baseURL.appendingPathComponent("api/auth/me"), headers: cookie)
+        let origin = cookie.merging(["Origin": "https://cursor.com"]) { $1 }
         let sandRequest = ProviderHTTP.request(
             baseURL.appendingPathComponent("api/dashboard/get-sand-usage-status"), method: "POST",
-            headers: cookie.merging(["Origin": "https://cursor.com"]) { $1 }, jsonBody: [String: Any]())
+            headers: origin, jsonBody: [String: Any]())
+        let periodRequest = ProviderHTTP.request(
+            baseURL.appendingPathComponent("api/dashboard/get-current-period-usage"), method: "POST",
+            headers: origin, jsonBody: [String: Any]())
 
         async let meData = optionalData(meRequest, in: environment)
         async let sandData = optionalData(sandRequest, in: environment)
+        async let periodData = optionalData(periodRequest, in: environment)
         let summary = try await ProviderHTTP.object(summaryRequest, in: environment)
         let me = await meData.flatMap(object)
         let sand = await sandData.flatMap(object)
+        let currentPeriod = await periodData.flatMap(object)
 
         // Legacy request-based plans report their quota here; unified billing has none.
         var requestUsage: [String: Any]?
@@ -144,7 +175,7 @@ public struct CursorProvider: UsageProvider {
             }
         }
         return snapshot(summary: summary, me: me, requestUsage: requestUsage, sand: sand,
-                        session: session, now: environment.now())
+                        currentPeriod: currentPeriod, session: session, now: environment.now())
     }
 
     /// A best-effort extra read: nil on any failure.
@@ -159,8 +190,9 @@ public struct CursorProvider: UsageProvider {
     }
 
     static func usesUnifiedBilling(_ summary: [String: Any]) -> Bool {
-        ProviderJSON.string(summary["membershipType"])?.lowercased().hasPrefix("unified_") == true
-            && ProviderJSON.string(summary["limitType"])?.lowercased() == "user"
+        let membership = ProviderJSON.string(summary["membershipType"])?.lowercased() ?? ""
+        let unified = membership.hasPrefix("unified_") || ["plus", "premium", "super"].contains(membership)
+        return unified && ProviderJSON.string(summary["limitType"])?.lowercased() == "user"
     }
 
     // MARK: - Mapping
@@ -168,10 +200,13 @@ public struct CursorProvider: UsageProvider {
     static let week: TimeInterval = 7 * 86_400
 
     static func snapshot(summary: [String: Any], me: [String: Any]?, requestUsage: [String: Any]?,
-                         sand: [String: Any]?, session: Session, now: Date) -> ProviderSnapshot {
-        let cycleStart = ProviderJSON.date(summary["billingCycleStart"])
-        let cycleEnd = ProviderJSON.date(summary["billingCycleEnd"])
+                         sand: [String: Any]?, currentPeriod: [String: Any]? = nil, session: Session,
+                         now: Date) -> ProviderSnapshot {
+        let period = currentPeriod.flatMap(PeriodUsage.init)
+        let cycleStart = period?.start ?? ProviderJSON.date(summary["billingCycleStart"])
+        let cycleEnd = period?.end ?? ProviderJSON.date(summary["billingCycleEnd"])
         let cycleSeconds = cycleStart.flatMap { start in cycleEnd.map { $0.timeIntervalSince(start) } }.flatMap { $0 > 0 ? $0 : nil }
+        let weeklyPeriod = (cycleSeconds ?? .infinity) < 27 * 86_400
         func monthly(_ title: String, _ percent: Double) -> ProviderWindow {
             ProviderWindow(title: title, usedPercent: percent, resetsAt: cycleEnd, windowSeconds: cycleSeconds)
         }
@@ -185,8 +220,8 @@ public struct CursorProvider: UsageProvider {
         let teamOnDemand = team?["onDemand"] as? [String: Any]
 
         // Percent fields are already percentages, fractional ones included.
-        let auto = ProviderJSON.double(plan?["autoPercentUsed"])
-        let api = ProviderJSON.double(plan?["apiPercentUsed"])
+        let auto = period?.auto ?? ProviderJSON.double(plan?["autoPercentUsed"])
+        let api = period?.api ?? ProviderJSON.double(plan?["apiPercentUsed"])
         func share(_ block: [String: Any]?) -> Double? {
             guard let used = ProviderJSON.double(block?["used"]), let limit = ProviderJSON.double(block?["limit"]),
                   limit > 0 else { return nil }
@@ -194,7 +229,7 @@ public struct CursorProvider: UsageProvider {
         }
         // Split up: one long `??` chain is too slow to type-check for Xcode 16's compiler.
         let averaged: Double? = auto.flatMap { auto in api.map { (auto + $0) / 2 } }
-        let reported: Double? = ProviderJSON.double(plan?["totalPercentUsed"]) ?? averaged
+        let reported: Double? = period?.total ?? ProviderJSON.double(plan?["totalPercentUsed"]) ?? averaged
         let fromPercents: Double? = reported ?? api ?? auto
         let fromBlocks: Double? = share(plan) ?? share(overall) ?? share(pooled)
         let total: Double = fromPercents ?? fromBlocks ?? 0
@@ -203,6 +238,7 @@ public struct CursorProvider: UsageProvider {
         let requestLimit = ProviderJSON.double(gpt4?["maxRequestUsage"]).flatMap { $0 > 0 ? $0 : nil }
         let requestsUsed = ProviderJSON.double(gpt4?["numRequestsTotal"]) ?? ProviderJSON.double(gpt4?["numRequests"]) ?? 0
         let grokBot = grokBotWindow(sand, now: now)
+        let unifiedSand = ProviderJSON.bool(sand?["isUnified"]) == true
 
         var windows: [ProviderWindow] = []
         var details: [ProviderDetail] = []
@@ -210,7 +246,14 @@ public struct CursorProvider: UsageProvider {
             windows.append(monthly("Requests", requestsUsed / requestLimit * 100))
             details.append(ProviderDetail(title: "Requests", value: "\(Int(requestsUsed)) of \(Int(requestLimit))",
                                           usedPercent: min(100, requestsUsed / requestLimit * 100)))
-        } else if ProviderJSON.bool(sand?["isUnified"]) == true, let grokBot, grokBot.windowSeconds == week,
+        } else if period != nil {
+            // Current-period usage is the live meter for weekly and unified plans;
+            // usage-summary can stay at a stale monthly 0%.
+            windows.append(monthly(weeklyPeriod ? "Weekly" : "Monthly", total))
+            if let auto { windows.append(monthly("Auto", auto)) }
+            if let api { windows.append(monthly("API", api)) }
+            if !unifiedSand, let grokBot { windows.append(grokBot) }
+        } else if unifiedSand, let grokBot, grokBot.windowSeconds == week,
                   let resetsAt = grokBot.resetsAt, resetsAt > now {
             // The X Subscription's shared weekly pool replaces the stale monthly bars.
             windows.append(ProviderWindow(title: "Weekly", usedPercent: grokBot.usedPercent,
@@ -222,7 +265,8 @@ public struct CursorProvider: UsageProvider {
             if let grokBot { windows.append(grokBot) }
         }
 
-        if requestLimit == nil, let used = cents(plan?["used"]), let limit = cents(plan?["limit"]), limit > 0 {
+        let includedUsed = period?.includedSpend ?? cents(plan?["used"])
+        if requestLimit == nil, let used = includedUsed, let limit = cents(plan?["limit"]), limit > 0 {
             details.append(ProviderDetail(title: "Included", value: "\(dollars(used)) of \(dollars(limit))",
                                           usedPercent: min(100, used / limit * 100)))
         }
@@ -267,6 +311,7 @@ public struct CursorProvider: UsageProvider {
         let names = [
             "enterprise": "Enterprise", "business": "Business", "express": "Start", "free": "Free",
             "free_trial": "Pro Trial", "hobby": "Hobby", "pro": "Pro", "pro_student": "Pro", "pro_plus": "Pro+",
+            "plus": "Plus", "premium": "Premium", "super": "Super",
             "team": "Team", "teams": "Team", "ultra": "Ultra",
         ]
         if let name = names[type] { return name }
@@ -279,6 +324,37 @@ public struct CursorProvider: UsageProvider {
 
     private static func dollars(_ cents: Double) -> String {
         String(format: "$%.2f", cents / 100)
+    }
+
+    /// Live plan usage for the current billing window. Weekly plans report
+    /// here while `usage-summary` can stay on a stale monthly cycle.
+    struct PeriodUsage {
+        var start: Date
+        var end: Date
+        var total: Double
+        var auto: Double?
+        var api: Double?
+        var includedSpend: Double?
+
+        init?(_ object: [String: Any]) {
+            guard let start = ProviderJSON.date(object["billingCycleStart"]),
+                  let end = ProviderJSON.date(object["billingCycleEnd"]),
+                  end > start
+            else { return nil }
+            let plan = object["planUsage"] as? [String: Any]
+            let auto = ProviderJSON.double(plan?["autoPercentUsed"])
+            let api = ProviderJSON.double(plan?["apiPercentUsed"])
+            let averaged = auto.flatMap { auto in api.map { (auto + $0) / 2 } }
+            guard let total = ProviderJSON.double(plan?["totalPercentUsed"]) ?? averaged ?? api ?? auto else {
+                return nil
+            }
+            self.start = start
+            self.end = end
+            self.total = total
+            self.auto = auto
+            self.api = api
+            self.includedSpend = ProviderJSON.double(plan?["includedSpend"])
+        }
     }
 }
 

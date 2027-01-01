@@ -73,7 +73,7 @@ enum Preferences {
     }
 
     /// Show the provider of the frontmost Claude, Codex or turned-on
-    /// provider's app (Antigravity); on unless turned off.
+    /// provider's app (Cursor, Antigravity); on unless turned off.
     static var followActiveApp: Bool {
         UserDefaults.standard.object(forKey: followActiveAppKey) as? Bool ?? true
     }

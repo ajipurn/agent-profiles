@@ -55,7 +55,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var pendingCodexSwitch: String?
     private let alerts = AlertCenter()
     /// Provider ID of the last Claude, Codex or turned-on provider's app
-    /// (Antigravity) brought to the front; other apps leave it alone so the
+    /// (Cursor, Antigravity) brought to the front; other apps leave it alone so the
     /// icon doesn't flip back and forth.
     private var activeApp: String?
     /// Picking a provider (menu tab or Settings) overrides the detected app

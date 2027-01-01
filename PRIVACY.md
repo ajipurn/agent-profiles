@@ -22,14 +22,14 @@ The two providers work differently, and so does what the app touches for each.
 
 ## More providers
 
-Gemini, Antigravity, Cursor, GitHub Copilot, OpenCode, Kiro and Grok are off until turned on in Settings, each in its own pane under Providers. A provider that is on reads the sign-in its own app or CLI keeps on this Mac and sends that token only to its own service, to ask for usage. It never writes to those files or databases: a token refreshed for a request stays in memory. The one exception is switching Antigravity accounts, below. Nothing is read from browser cookies, and nothing from the Keychain except Antigravity's item below and this app's own copies of it, all through macOS's own `security` tool, which those items trust (no prompt).
+Gemini, Antigravity, Cursor, GitHub Copilot, OpenCode, Kiro and Grok are off until turned on in Settings, each in its own pane under Providers. A provider that is on reads the sign-in its own app or CLI keeps on this Mac and sends that token only to its own service, to ask for usage. It never writes to those files or databases: a token refreshed for a request stays in memory. The one exception is switching Antigravity accounts, below. Nothing is read from browser cookies. The Keychain is read for Antigravity's item below and this app's own copies of it, through macOS's own `security` tool, which those items trust (no prompt), and for Cursor's **Cursor Safe Storage** password when Cursor has sealed its sign-in (macOS asks the first time).
 
 
 | Provider | Reads | Sends it to |
 | --- | --- | --- |
 | Gemini | `~/.gemini/oauth_creds.json` (Gemini CLI's Google sign-in), and the OAuth client in the installed Gemini CLI to renew it | `cloudcode-pa.googleapis.com`, `oauth2.googleapis.com` |
 | Antigravity | The Keychain item `gemini` / `antigravity` (the sign-in the Antigravity app and `agy` share on macOS), or `~/.gemini/antigravity-cli/antigravity-oauth-token` (the `agy` CLI's file token store), and the OAuth client in the installed `agy` or Antigravity app to renew it. While the Antigravity app runs: the port and CSRF token its language server writes to `~/.gemini/antigravity/daemon/hub_*.json` | `cloudcode-pa.googleapis.com`, `daily-cloudcode-pa.googleapis.com`, `oauth2.googleapis.com`, `www.googleapis.com`; the Antigravity app's own language server on `127.0.0.1` |
-| Cursor | `cursorAuth/accessToken` in Cursor's `state.vscdb` (opened read-only), or `~/.config/cursor/auth.json` from `cursor-agent login` | `cursor.com` |
+| Cursor | `cursorAuth/accessToken` in Cursor's `state.vscdb` (opened read-only), or `~/.config/cursor/auth.json` from `cursor-agent login`. A `cursor-safe-storage:v1:` value is opened with the Keychain password `Cursor Safe Storage` (account `Cursor Key`, then `Cursor`) | `cursor.com` |
 | GitHub Copilot | `~/.config/github-copilot/apps.json` / `hosts.json` (JetBrains, Vim/Neovim, Xcode plugins) or `~/.copilot/config.json` when the Copilot CLI stores its token in plain text | `api.github.com` (or your GitHub Enterprise host) |
 | OpenCode | `OPENCODE_API_KEY`, or the `credential` table in OpenCode's `opencode.db` (read-only), or its older `auth.json` | `opencode.ai` |
 | Kiro | kiro-cli's `data.sqlite3` (read-only) | Amazon's CodeWhisperer / Q endpoint for your region |

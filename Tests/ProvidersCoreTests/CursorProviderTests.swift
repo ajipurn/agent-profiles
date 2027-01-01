@@ -164,9 +164,11 @@ private func cursorRoutes(
     me: CursorResponse = (200, "cursor-auth-me"),
     usage: CursorResponse = (200, "cursor-usage-token-plan"),
     sand: CursorResponse = (200, "cursor-sand-usage"),
+    currentPeriod: CursorResponse? = nil,
     refuseCookieContaining refused: String? = nil
 ) throws -> CursorStubState.Handler {
     let bodies = try [summary, me, usage, sand].map { try CursorFixtures.data($0.fixture) }
+    let periodBody = try currentPeriod.map { try CursorFixtures.data($0.fixture) }
     return { request, _ in
         if let refused, request.value(forHTTPHeaderField: "Cookie")?.contains(refused) == true {
             return (401, Data(#"{"error":"unauthorized"}"#.utf8))
@@ -176,9 +178,18 @@ private func cursorRoutes(
         case "/api/auth/me": return (me.status, bodies[1])
         case "/api/usage": return (usage.status, bodies[2])
         case "/api/dashboard/get-sand-usage-status": return (sand.status, bodies[3])
+        case "/api/dashboard/get-current-period-usage":
+            guard let currentPeriod, let periodBody else { return (404, Data()) }
+            return (currentPeriod.status, periodBody)
         default: return (404, Data())
         }
     }
+}
+
+private let sealedPassword = Data("test-cursor-safe-storage".utf8)
+
+private func sealedProvider() -> CursorProvider {
+    CursorProvider(safeStoragePassword: { sealedPassword })
 }
 
 // MARK: - Tests
@@ -209,7 +220,8 @@ private func cursorRoutes(
 
         let requests = CursorStubURLProtocol.state.requests
         #expect(Set(requests.compactMap { $0.request.url?.path }) == [
-            "/api/usage-summary", "/api/auth/me", "/api/dashboard/get-sand-usage-status", "/api/usage",
+            "/api/usage-summary", "/api/auth/me", "/api/dashboard/get-sand-usage-status",
+            "/api/dashboard/get-current-period-usage", "/api/usage",
         ])
         #expect(requests.allSatisfy {
             $0.request.value(forHTTPHeaderField: "Cookie") == "WorkosCursorSessionToken=user_01FAKECURSOR%3A%3A\(token)"
@@ -217,6 +229,9 @@ private func cursorRoutes(
         let sand = try #require(requests.first { $0.request.url?.path == "/api/dashboard/get-sand-usage-status" })
         #expect(sand.request.httpMethod == "POST")
         #expect(sand.request.value(forHTTPHeaderField: "Origin") == "https://cursor.com")
+        let period = try #require(requests.first { $0.request.url?.path == "/api/dashboard/get-current-period-usage" })
+        #expect(period.request.httpMethod == "POST")
+        #expect(period.request.value(forHTTPHeaderField: "Origin") == "https://cursor.com")
         let usage = try #require(requests.first { $0.request.url?.path == "/api/usage" })
         #expect(usage.request.url?.query == "user=user_01FAKECURSOR")
     }
@@ -249,6 +264,27 @@ private func cursorRoutes(
             title: "Weekly", usedPercent: 64, resetsAt: CursorFixtures.date("2026-11-10T00:00:00Z"),
             windowSeconds: 7 * 86_400)])
         // Unified billing has no legacy request quota to look up.
+        #expect(!CursorStubURLProtocol.state.requests.contains { $0.request.url?.path == "/api/usage" })
+    }
+
+    @Test func plusPlansUseTheCurrentPeriodMeter() async throws {
+        let sandbox = try CursorSandbox()
+        defer { sandbox.remove() }
+        try sandbox.writeDatabase(token: CursorFixtures.token("app"))
+        CursorStubURLProtocol.state.reset(try cursorRoutes(
+            summary: (200, "cursor-usage-summary-plus"), sand: (200, "cursor-sand-none"),
+            currentPeriod: (200, "cursor-current-period")))
+
+        let snapshot = try await CursorProvider().fetch(in: sandbox.environment())
+
+        #expect(snapshot.plan == "Plus")
+        #expect(snapshot.windows.map(\.title) == ["Weekly", "Auto", "API"])
+        #expect(snapshot.windows.map(\.usedPercent) == [18.5, 12.25, 6.25])
+        #expect(snapshot.windows[0].resetsAt == CursorFixtures.date("2026-11-10T00:00:00Z"))
+        #expect(snapshot.windows[0].windowSeconds == TimeInterval(7 * 86_400))
+        #expect(snapshot.details == [
+            ProviderDetail(title: "Included", value: "$3.70 of $20.00", usedPercent: 18.5),
+        ])
         #expect(!CursorStubURLProtocol.state.requests.contains { $0.request.url?.path == "/api/usage" })
     }
 
@@ -310,14 +346,46 @@ private func cursorRoutes(
         #expect(last.request.value(forHTTPHeaderField: "Cookie")?.hasPrefix("WorkosCursorSessionToken=user_01FAKEAGENT%3A%3A") == true)
     }
 
-    @Test func keychainEncryptedTokenIsUnsupported() async throws {
+    @Test func sealedTokenOpensWithTheSafeStoragePassword() async throws {
+        let sandbox = try CursorSandbox()
+        defer { sandbox.remove() }
+        let token = try CursorFixtures.token("app")
+        try sandbox.writeDatabase(token: CursorFixtures.token("sealed"))
+        CursorStubURLProtocol.state.reset(try cursorRoutes())
+
+        #expect(CursorProvider().isSignedIn(in: sandbox.environment()))
+        #expect(CursorProvider.storedTokens(in: sandbox.environment(), password: sealedPassword) == [token])
+
+        let snapshot = try await sealedProvider().fetch(in: sandbox.environment())
+        #expect(snapshot.plan == "Pro")
+        #expect(snapshot.windows.map(\.title) == ["Monthly", "Auto", "API", "Grok Bot"])
+        let summary = try #require(CursorStubURLProtocol.state.requests.first { $0.request.url?.path == "/api/usage-summary" })
+        #expect(summary.request.value(forHTTPHeaderField: "Cookie") == "WorkosCursorSessionToken=user_01FAKECURSOR%3A%3A\(token)")
+    }
+
+    @Test func sealedTokenWithoutTheKeychainPasswordIsUnsupported() async throws {
+        let sandbox = try CursorSandbox()
+        defer { sandbox.remove() }
+        try sandbox.writeDatabase(token: CursorFixtures.token("sealed"))
+        CursorStubURLProtocol.state.reset(try cursorRoutes())
+
+        do {
+            _ = try await CursorProvider(safeStoragePassword: { nil }).fetch(in: sandbox.environment())
+            Issue.record("Expected unsupported")
+        } catch ProviderFetchError.unsupported(let message) {
+            #expect(message.contains("Cursor Safe Storage"))
+        }
+        #expect(CursorStubURLProtocol.state.requests.isEmpty)
+    }
+
+    @Test func malformedSealedTokenIsUnsupportedWithoutThePassword() async throws {
         let sandbox = try CursorSandbox()
         defer { sandbox.remove() }
         try sandbox.writeDatabase(token: CursorFixtures.token("encrypted"))
         CursorStubURLProtocol.state.reset(try cursorRoutes())
 
         do {
-            _ = try await CursorProvider().fetch(in: sandbox.environment())
+            _ = try await CursorProvider(safeStoragePassword: { nil }).fetch(in: sandbox.environment())
             Issue.record("Expected unsupported")
         } catch ProviderFetchError.unsupported(let message) {
             #expect(message.contains("Keychain"))
@@ -390,8 +458,12 @@ private func cursorRoutes(
         #expect(CursorProvider.planName("pro_plus") == "Pro+")
         #expect(CursorProvider.planName("free_trial") == "Pro Trial")
         #expect(CursorProvider.planName("unified_ultra") == "Ultra")
+        #expect(CursorProvider.planName("plus") == "Plus")
+        #expect(CursorProvider.planName("unified_plus") == "Plus")
+        #expect(CursorProvider.planName("premium") == "Premium")
         #expect(CursorProvider.planName("new_tier") == "New Tier")
         #expect(CursorProvider.planName(nil) == nil)
+        #expect(CursorProvider().appBundleIDs == ["com.todesktop.230313mzl4w4u92"])
 
         let now = CursorFixtures.now
         let trial = CursorProvider.grokBotWindow([

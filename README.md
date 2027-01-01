@@ -114,7 +114,7 @@ other AI coding tools, so you see everything in one panel.
 
 - **A two-bar icon**: the session window on top, the weekly one below, with
   the session, weekly or lower percentage beside it. It follows the frontmost
-  Claude, Codex or Antigravity app, the provider you pick in Settings → Menu Bar
+  Claude, Codex, Cursor or Antigravity app, the provider you pick in Settings → Menu Bar
   (any provider that is on), or whichever has least left.
 - **Share safely.** *Copy Image* puts the current card on the clipboard with
   email addresses masked; the eye button masks them in the panel too.
@@ -127,7 +127,7 @@ other AI coding tools, so you see everything in one panel.
 | Codex | ✓ | Session, weekly, Spark, credits, credit limit, limit resets | ChatGPT's usage API, with each saved account's login. |
 | Antigravity | ✓ | Weekly and 5-hour limits per model group, as Antigravity's Usage view shows them | The running Antigravity app's own quota summary when it is open; otherwise Google's Cloud Code API, with the sign-in the app and `agy` share. |
 | Gemini | | Pro, Flash and Flash Lite quotas, plan | Gemini CLI's sign-in and Google's Code Assist quota API. Workspace and Code Assist Standard/Enterprise accounts only; Google moved individual and AI Pro/Ultra accounts to Antigravity in June 2026. |
-| Cursor | | Plan usage, on-demand spend | The Cursor app's or `cursor-agent`'s sign-in and cursor.com's dashboard API. |
+| Cursor | | Plan usage, on-demand spend | The Cursor app's or `cursor-agent`'s sign-in, opening Cursor 3.27's sealed token with the **Cursor Safe Storage** Keychain password, and cursor.com's dashboard API. |
 | GitHub Copilot | | Premium requests, chat, completions | The GitHub token the JetBrains, Vim and Xcode plugins or the Copilot CLI keep in plain text. |
 | OpenCode | | Go plan session, weekly and monthly | OpenCode's own sign-in or `OPENCODE_API_KEY`. |
 | Kiro | | Credits and overage | kiro-cli's sign-in. |
@@ -261,6 +261,10 @@ switch opens the app if it isn't running.
   sign-in, the app uses Claude Desktop's local cache. See [PRIVACY.md](PRIVACY.md#claude).
 - Saved Codex logins are local files with restricted permissions. Saved
   Antigravity sign-ins stay in your login Keychain, like Antigravity's own.
+- Cursor 3.27 seals its sign-in with **Cursor Safe Storage** in Keychain.
+  The first time Cursor is on, macOS asks to let Agent Profiles use that
+  item. Choose Always Allow. The opened token stays in memory and is sent
+  only to cursor.com.
 - Usage history is kept on this Mac only, at most one reading per account
   every ten minutes, for 30 days.
 

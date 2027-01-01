@@ -41,7 +41,7 @@ struct MenuBarSettingsView: View {
             Section {
                 Toggle(isOn: $followActiveApp) {
                     Text("Follow the active app")
-                    Text("Bringing Claude, Codex or a turned-on provider's app (such as Antigravity) to the front switches the icon to it. Other apps, terminals included, keep the last one.")
+                    Text("Bringing Claude, Codex or a turned-on provider's app (such as Cursor or Antigravity) to the front switches the icon to it. Other apps, terminals included, keep the last one.")
                 }
                 Toggle(isOn: $followTightest) {
                     Text("Follow whichever has less left")
