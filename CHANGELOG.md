@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.18
+
+- Cursor usage works again on current Cursor and Grok Build. Cursor 3.27 seals its sign-in with "Cursor Safe Storage" in Keychain, so Agent Profiles now opens that token. The first time Cursor is on, macOS asks to let Agent Profiles use it. Choose Always Allow. The opened token stays in memory and is sent only to cursor.com.
+- Cursor's weekly and Plus plans now show the current period's usage and reset, instead of a stale monthly 0%.
+- With "Follow the active app" on, bringing Cursor or Grok Build to the front switches the menu bar icon to Cursor.
+
 ## 1.4.17
 
 - The Settings sidebar has new icons. Every pane sits on a colored tile of the same size, as in System Settings. General, Menu Bar, Notifications, History and About use one matching icon set (Phosphor), and each provider shows its mark on its own color. A provider that is off has a gray tile.
