@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 import zipfile
 import xml.etree.ElementTree as ET
-from release_metadata import ROOT, load_config, bundle_values
+from release_metadata import load_config, bundle_values
 
 
 def validate(out, require_universal=False):
