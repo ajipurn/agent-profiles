@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import ClaudeProfilesCore
+import PlatformSupport
 
 struct DesktopLoginTests {
     static let account = "11111111-1111-1111-1111-111111111111"
@@ -38,6 +39,53 @@ struct DesktopLoginTests {
         } == nil)
         #expect(DesktopLogin.decrypt(Data("v11abcdefghijklmnop".utf8).base64EncodedString(), password: Data("x".utf8)) == nil)
         #expect(DesktopLogin.decrypt("not base64", password: Data("x".utf8)) == nil)
+    }
+    #endif
+
+    #if os(Windows)
+    /// Chromium on Windows: a DPAPI-sealed AES-256 key in Local State, and
+    /// "v10" + 12-byte nonce + AES-GCM ciphertext + 16-byte tag per value.
+    @Test func opensClaudeForWindowsSafeStorageValue() throws {
+        let key = Data((0..<32).map { UInt8(truncatingIfNeeded: 31 &* $0 &+ 7) })
+        let sealedKey = try #require(WindowsSafeStorage.protect(key))
+        let localState = try JSONSerialization.data(withJSONObject: [
+            "os_crypt": ["encrypted_key": (Data("DPAPI".utf8) + sealedKey).base64EncodedString()],
+        ])
+        #expect(DesktopLogin.windowsKey(localState: localState) == key)
+
+        let cache = try JSONSerialization.data(withJSONObject: [
+            "acct:\(Self.account)|client:\(Self.org):\(Self.host):\(Self.codeScope)": [
+                "token": "code-token", "refreshToken": "r", "expiresAt": 4_102_444_800_000,
+            ],
+        ])
+        let nonce = Data((0..<12).map { UInt8($0) })
+        let (cipher, tag) = try #require(WindowsSafeStorage.seal(cache, key: key, nonce: nonce))
+        let value = (Data("v10".utf8) + nonce + cipher + tag).base64EncodedString()
+
+        let opened = try #require(DesktopLogin.decrypt(value, windowsKey: key))
+        let tokens = DesktopLogin.tokens(decrypted: opened)
+        #expect(tokens.map(\.accessToken) == ["code-token"])
+        #expect(tokens.first?.orgID == Self.org)
+        #expect(tokens.first?.scope == Self.codeScope)
+
+        var wrongKey = key
+        wrongKey[5] ^= 0xFF
+        #expect(DesktopLogin.decrypt(value, windowsKey: wrongKey) == nil)
+        #expect(DesktopLogin.decrypt("djEw", windowsKey: key) == nil)
+        #expect(DesktopLogin.windowsKey(localState: Data(#"{"os_crypt":{"encrypted_key":"bm9wZQ=="}}"#.utf8)) == nil)
+    }
+
+    @Test func readsTheKeyBesideTheProfile() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        #expect(DesktopLogin.windowsKey(inProfileDir: dir) == nil)
+        let key = Data(repeating: 9, count: 32)
+        let sealedKey = try #require(WindowsSafeStorage.protect(key))
+        try JSONSerialization.data(withJSONObject: [
+            "os_crypt": ["encrypted_key": (Data("DPAPI".utf8) + sealedKey).base64EncodedString()],
+        ]).write(to: dir.appendingPathComponent("Local State"))
+        #expect(DesktopLogin.windowsKey(inProfileDir: dir) == key)
     }
     #endif
 

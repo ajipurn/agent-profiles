@@ -4,6 +4,8 @@ import Testing
 import ClaudeProfilesCore
 import CodexProfilesCore
 import PlatformSupport
+import ProvidersCore
+import UsageCostCore
 import UsageHistoryCore
 
 /// Every test gets its own home: Claude Desktop profiles "personal" and
@@ -42,6 +44,7 @@ final class AgentCLITests {
     func run(
         _ arguments: [String],
         openInApp: (@Sendable (URL) throws -> Void)? = nil,
+        claudeDesktop: (any DesktopAppControl)? = nil,
         fetch: @escaping @Sendable (AuthSnapshot) async throws -> UsageFetchResult = { _ in throw Fixtures.Offline() },
         timeout: TimeInterval = 5
     ) async -> (code: Int32, out: String, err: String) {
@@ -51,6 +54,7 @@ final class AgentCLITests {
             output: { text in out.withLock { $0.append(text) } },
             errorOutput: { text in err.withLock { $0.append(text) } }
         )
+        context.claudeDesktop = claudeDesktop
         context.switchTimeout = timeout
         context.pollInterval = 0.01
         let code = await CLI.run(arguments, context: context)
@@ -166,6 +170,107 @@ final class AgentCLITests {
         #expect(result.err.contains("signed out"))
     }
 
+    @Test func usageKeepsClaudeWhenCodexFails() async throws {
+        try setUpClaude()
+        let result = await run(["usage", "--json"])
+        #expect(result.code == 0)
+        let usage = try object(result.out)
+        let claude = try #require(usage["claude"] as? [[String: Any]])
+        #expect(claude.map { $0["name"] as? String } == ["personal", "work"])
+        #expect(claude.map { flag($0["active"]) } == [false, true])
+        #expect((usage["codex"] as? [String: Any])?["error"] as? String == "Codex is signed out")
+    }
+
+    @Test func allCodexFetchesSavedAccountsAndRecordsTheReadings() async throws {
+        try setUpCodex()
+        let result = await run(["usage", "codex", "--json", "--all-codex", "--record"], fetch: { snapshot in
+            let used: Double = snapshot.identity?.email == "team@example.com" ? 50 : 12
+            return UsageFetchResult(usage: CodexUsage(planType: "plus", primary: UsageWindow(usedPercent: used)),
+                                    updatedSnapshot: nil)
+        })
+        #expect(result.code == 0)
+        let usage = try object(result.out)
+        #expect(number(((usage["codex"] as? [String: Any])?["session"] as? [String: Any])?["usedPercent"]) == 12)
+        let saved = try #require(usage["codexAccounts"] as? [[String: Any]])
+        #expect(saved.map { ($0["account"] as? [String: Any])?["email"] as? String } == ["team@example.com"])
+        #expect(number((((saved.first?["usage"] as? [String: Any])?["session"]) as? [String: Any])?["usedPercent"]) == 50)
+        #expect(saved.first?["error"] is NSNull)
+        // Both accounts' readings went into the app's usage history.
+        let samples = await UsageHistory(home: home).samples(since: .distantPast)
+        #expect(samples.filter { $0.provider == .codex }.map(\.session).sorted { ($0 ?? 0) < ($1 ?? 0) } == [12, 50])
+    }
+
+    @Test func failuresAreJSONWhenAskedFor() async throws {
+        let result = await run(["usage", "claude-cli", "--json"])
+        #expect(result.code == 2)
+        #expect(try object(result.out)["error"] as? String
+            == "Claude Code shares its account's usage with Claude Desktop; use usage claude")
+        #expect(await run(["status", "--record"]).code == 2)
+    }
+
+    @Test func providersAreListedWithTheirSignInState() async throws {
+        let result = await run(["providers", "--json"])
+        #expect(result.code == 0)
+        let providers = try #require(try JSONSerialization.jsonObject(with: Data(result.out.utf8)) as? [[String: Any]])
+        #expect(providers.map { $0["id"] as? String } == ProviderRegistry.all.map(\.id))
+        // Gemini's sign-in is a file in this empty home: not there.
+        #expect(flag(providers.first { $0["id"] as? String == "gemini" }?["signedIn"]) == false)
+        #expect(await run(["providers", "usage", "nosuch"]).code == 2)
+    }
+
+    // MARK: - Live Claude usage
+
+    @Test func liveAsksAtMostEveryIntervalAndWaitsLongerAfterAFailure() {
+        let now = Date()
+        typealias Live = ClaudeLiveUsage
+        #expect(Live.due(nil, now: now, force: false))
+        #expect(Live.due(Live.Entry(nextAsk: now.addingTimeInterval(-1)), now: now, force: false))
+        let soon = Live.Entry(nextAsk: now.addingTimeInterval(Live.interval - 10))
+        #expect(!Live.due(soon, now: now, force: false))
+        // Refresh skips the wait between asks...
+        #expect(Live.due(soon, now: now, force: true))
+        // ...but not the one after a failure or a rate limit.
+        let failed = Live.Entry(nextAsk: now.addingTimeInterval(Live.retryAfterFailure))
+        let limited = Live.Entry(nextAsk: now.addingTimeInterval(Live.retryAfterRateLimit))
+        #expect(!Live.due(failed, now: now, force: true))
+        #expect(!Live.due(limited, now: now, force: true))
+    }
+
+    @Test func liveKeepsTheLastAnswerAndNoToken() throws {
+        let live = ClaudeLiveUsage(home: home)
+        let body = Data(#"{"five_hour":{"utilization":40.0,"resets_at":"2026-11-15T12:20:00Z"},"seven_day":{"utilization":10.0,"resets_at":null}}"#.utf8)
+        let asOf = Date(timeIntervalSince1970: 1_800_000_000)
+        let org = "22222222-2222-2222-2222-222222222222"
+        live.save(["work": .init(nextAsk: asOf, body: body.base64EncodedString(), orgID: org, asOf: asOf),
+                   "personal": .init(nextAsk: asOf)])
+        let state = live.load()
+        #expect(state.count == 2)
+        let usage = try #require(ClaudeLiveUsage.stored(state["work"]))
+        #expect(usage.fiveHour?.percent == 40)
+        #expect(usage.asOf == asOf)
+        #expect(ClaudeLiveUsage.stored(state["personal"]) == nil)
+        let saved = try String(contentsOf: live.file, encoding: .utf8)
+        #expect(!saved.localizedCaseInsensitiveContains("token"))
+    }
+
+    @Test func liveGoesWithUsageAndNowWithLive() async throws {
+        #expect(await run(["status", "--live"]).code == 2)
+        #expect(await run(["usage", "--now"]).code == 2)
+    }
+
+    #if os(Windows)
+    /// Profiles that never signed in have no sign-in to ask with: the cached
+    /// numbers stand, and the next ask waits out the failure wait.
+    @Test func liveWithoutASignInFallsBackAndWaits() async throws {
+        try setUpClaude()
+        let result = await run(["usage", "claude", "--json", "--live"])
+        #expect(result.code == 0)
+        let state = ClaudeLiveUsage(home: home).load()
+        #expect(Set(state.keys) == ["work", "personal"])
+        #expect(state.values.allSatisfy { $0.body == nil && $0.nextAsk > Date().addingTimeInterval(ClaudeLiveUsage.interval) })
+    }
+    #endif
+
     @Test func costWithoutLogsIsZero() async throws {
         let result = await run(["cost", "--json"])
         #expect(result.code == 0)
@@ -173,6 +278,12 @@ final class AgentCLITests {
         let total = (cost["today"] as? [String: Any])?["total"] as? [String: Any]
         #expect(number(total?["dollars"]) == 0)
         #expect(cost["yesterday"] != nil && cost["last30Days"] != nil)
+        #expect(((cost["today"] as? [String: Any])?["models"] as? [Any])?.isEmpty == true)
+        // Every one of the last 30 days, oldest first, ending today.
+        let days = try #require(cost["days"] as? [[String: Any]])
+        #expect(days.count == 30)
+        #expect(days.last?["date"] as? String == Commands.isoDay(Day(Date())))
+        #expect(number((days.first?["total"] as? [String: Any])?["dollars"]) == 0)
     }
 
     // MARK: - History
@@ -323,10 +434,72 @@ final class AgentCLITests {
         #expect(cli.activeProfile() == "work") // its config folder made on first use
         #expect(await run(["switch", "claude-cli", "default"]).code == 0)
         #expect(cli.activeProfile() == nil)
-        // Claude Desktop has no app to ask here.
+        // Claude Desktop has no app to ask here, and no way to quit Claude.
         let desktop = await run(["switch", "claude", "personal"])
         #expect(desktop.code == 1)
-        #expect(desktop.err.contains("needs the Agent Profiles app"))
+        #expect(desktop.err.contains("isn't supported on this system yet"))
+    }
+
+    @Test func claudeDesktopSwitchesByItselfWithoutTheApp() async throws {
+        try setUpClaude()
+        let desktop = FakeDesktop(quits: true)
+        let result = await run(["switch", "claude", "personal", "--json"], claudeDesktop: desktop)
+        #expect(result.code == 0)
+        #expect(try object(result.out)["state"] as? String == "switched")
+        #expect(ProfileManager(home: home).activeProfile() == "personal")
+        // Claude quit before the link moved, and started again after.
+        #expect(desktop.calls.withLock { $0 } == ["quit", "launch"])
+    }
+
+    @Test func claudeThatWontQuitIsLeftOnItsProfile() async throws {
+        try setUpClaude()
+        let desktop = FakeDesktop(quits: false)
+        let result = await run(["switch", "claude", "personal"], claudeDesktop: desktop)
+        #expect(result.code == 1)
+        #expect(result.err.contains("Claude did not quit"))
+        #expect(ProfileManager(home: home).activeProfile() == "work")
+        #expect(desktop.calls.withLock { $0 } == ["quit"])
+    }
+
+    @Test func setupMakesTheFirstProfileWhileClaudeIsClosed() async throws {
+        let desktop = FakeDesktop(quits: true)
+        let result = await run(["setup", "claude", "main", "--json"], claudeDesktop: desktop)
+        #expect(result.code == 0)
+        #expect(ProfileManager(home: home).profiles() == ["main"])
+        #expect(desktop.calls.withLock { $0 } == ["quit", "launch"])
+        // Once set up, it leaves Claude alone.
+        #expect(await run(["setup", "claude", "other"], claudeDesktop: desktop).code == 0)
+        #expect(desktop.calls.withLock { $0 }.count == 2)
+    }
+
+    @Test func newProfilesAndSavedCodexLogins() async throws {
+        try setUpClaude()
+        try setUpCodex()
+        #expect(await run(["new", "claude", "extra"]).code == 0)
+        #expect(ProfileManager(home: home).profiles().contains("extra"))
+        #expect(await run(["new", "claude-cli", "scripts"]).code == 0)
+        #expect(CLIProfileManager(home: home).profiles() == ["scripts"])
+
+        let switcher = AccountSwitcher(paths: paths, clients: NullCodexClients())
+        try switcher.writeLiveSnapshot(try Fixtures.snapshot(email: "new@example.com", accountID: "acc-new"))
+        let saved = await run(["save", "codex", "New one", "--json"])
+        #expect(saved.code == 0)
+        #expect(try object(saved.out)["name"] as? String == "New one")
+        #expect(try switcher.profiles().count == 3)
+
+        let shim = await run(["setup", "claude-cli", "--json"])
+        #expect(shim.code == 0)
+        #expect(CLIProfileManager(home: home).isSetUp)
+        #expect(await run(["new", "codex", "x"]).code == 2)
+    }
+
+    @Test func codexSwitchesByItselfWithoutTheApp() async throws {
+        try setUpCodex()
+        let result = await run(["switch", "codex", "team@example.com"])
+        #expect(result.code == 0)
+        #expect(result.out.contains("Restart the ChatGPT or Codex app"))
+        let live = try AccountSwitcher(paths: paths, clients: NullCodexClients()).liveState()
+        #expect(live.file?.identity?.email == "team@example.com")
     }
 
     @Test func appURLKeepsTheNameInOnePathComponent() throws {
@@ -385,5 +558,22 @@ enum Fixtures {
             ],
         ]
         return try AuthSnapshot(data: try JSONSerialization.data(withJSONObject: root))
+    }
+}
+
+/// Stands in for quitting and starting Claude Desktop.
+final class FakeDesktop: DesktopAppControl {
+    let quits: Bool
+    let calls = LockedValue<[String]>([])
+
+    init(quits: Bool) { self.quits = quits }
+
+    func quit() async throws -> Bool {
+        calls.withLock { $0.append("quit") }
+        return quits
+    }
+
+    func launch() throws {
+        calls.withLock { $0.append("launch") }
     }
 }

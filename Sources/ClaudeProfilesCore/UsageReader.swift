@@ -78,10 +78,18 @@ public enum UsageReader {
     }
     private static let parsedCache = LockedValue([String: ParsedEntry]())
 
+    /// The newest usage Claude recorded in `dir`: the newest cached response,
+    /// brought up to date by Claude's own usage log when that is newer (see
+    /// `PlanUsageHistory`).
+    public static func usage(inProfileDir dir: URL, orgIDs: Set<String> = []) -> ProfileUsage? {
+        PlanUsageHistory.merge(cachedUsage(inProfileDir: dir, orgIDs: orgIDs),
+                               with: PlanUsageHistory.samples(inProfileDir: dir), orgIDs: orgIDs)
+    }
+
     /// Newest cached usage snapshot in `dir`. When `orgIDs` is non-empty and
     /// any entry matches one of them, only those entries are considered — a
     /// profile's cache can retain responses for orgs it no longer uses.
-    public static func usage(inProfileDir dir: URL, orgIDs: Set<String> = []) -> ProfileUsage? {
+    static func cachedUsage(inProfileDir dir: URL, orgIDs: Set<String> = []) -> ProfileUsage? {
         let cacheDir = dir.appendingPathComponent("Cache/Cache_Data")
         let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey]
         guard let files = try? FileManager.default.contentsOfDirectory(
@@ -124,6 +132,10 @@ public enum UsageReader {
             }
         }
 
+        // Claude Desktop for Windows keeps its cache in SQLite since late 2026
+        // (see SQLCacheReader); a cache folder holds one format or the other.
+        found += sqlCacheUsages(in: cacheDir)
+
         let matching = found.filter { orgIDs.contains($0.orgID) }
         let pool = (orgIDs.isEmpty || matching.isEmpty) ? found : matching
         guard var newest = pool.max(by: { $0.asOf < $1.asOf }) else { return nil }
@@ -151,10 +163,18 @@ public enum UsageReader {
         guard data.count > headerSize, data.prefix(8).elementsEqual(entryMagic) else { return nil }
         let keyLen = Int(data[12]) | Int(data[13]) << 8 | Int(data[14]) << 16 | Int(data[15]) << 24
         guard keyLen > 0, keyLen < 4096, data.count > headerSize + keyLen,
-              let key = String(data: data[headerSize ..< headerSize + keyLen], encoding: .utf8) else { return nil }
+              let key = String(data: data[headerSize ..< headerSize + keyLen], encoding: .utf8),
+              let usage = usageKey(key) else { return nil }
+        return UsageEntry(org: usage.org, body: data.subdata(in: (headerSize + keyLen) ..< data.count),
+                          spendIncluded: usage.spendIncluded)
+    }
+
+    /// The org of a cache key for /usage, and whether its response includes
+    /// spend; nil for any other key. Both cache formats store the same keys.
+    static func usageKey(_ key: String) -> (org: String, spendIncluded: Bool)? {
         // Key looks like "1/0/https://claude.ai/api/organizations/<uuid>/usage",
         // optionally with a query: Claude asks for "?skip_spend=1",
-        // "?at_wall=1&skip_spend=1", "?source=…" and so on — same body shape.
+        // "?via=plan&pace=1", "?source=…" and so on — same body shape.
         guard let range = key.range(of: "/api/organizations/") else { return nil }
         let rest = key[range.upperBound...]
         let org = String(rest.prefix(36))
@@ -162,8 +182,7 @@ public enum UsageReader {
         guard org.count == 36, tail == "/usage" || tail.hasPrefix("/usage?") else { return nil }
         let query = tail.dropFirst("/usage".count)
         let skipsSpend = query.dropFirst().split(separator: "&").contains("skip_spend=1")
-        return UsageEntry(org: org, body: data.subdata(in: (headerSize + keyLen) ..< data.count),
-                          spendIncluded: !skipsSpend)
+        return (org, !skipsSpend)
     }
 
     static func decode(body: Data, orgID: String, asOf: Date, spendIncluded: Bool = true) -> ProfileUsage? {
